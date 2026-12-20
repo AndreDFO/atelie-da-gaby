@@ -737,7 +737,7 @@ function autosave() { recordFrame(); clearTimeout(saveT); if (st.mode === 'draw'
 let redo = [];
 const UNDO_MAX = 40;
 /* no ao vivo, o desfazer só tira o que EU fiz: depois de voltar a imagem, redesenha por cima o que os outros fizeram depois */
-var REMSEQ = 0, REPLAY = null; const REMLOG = [];
+var REMSEQ = 0, REPLAY = null; const REMLOG = [], MYLOG = [];
 function logRemote(e) { e.s = REMSEQ++; REMLOG.push(e); if (REMLOG.length > 30000) REMLOG.splice(0, REMLOG.length - 30000); }
 function replayRemote(x, ox, oy, w, h, seq) {
   for (const e of REMLOG) {
@@ -1074,7 +1074,7 @@ primSeg = clipWrap(primSeg); primStamp = clipWrap(primStamp); primShape = clipWr
 function seg(a, b) {
   const w = lw() * (st.tool === 'eraser' ? 2 : 1), er = st.tool === 'eraser', col = curColor();
   XFS().forEach((xf, i) => primSeg(xfPt(a, xf), xfPt(b, xf), w, col, st.brush, er, i ? (BSC[i] = BSC[i] || {}) : BS));
-  music(b);
+  if (er) gifErase(b, w); music(b);
 }
 /* ---------- toque: desenhar com 1 dedo, zoom com 2 ---------- */
 const ptrs = new Map(); let pinch = null, block = false;
@@ -1462,6 +1462,11 @@ function gifDeselect() {
   if (st.mode === 'draw' && LY[LA] && !LY[LA].vis) return;
   const W = paint.width, H = paint.height; pushUndo(); XFS().forEach(xf => primStamp([g.u * W, g.v * H], g.s * W, g.st, g.c, xf, g.a || 0)); autosave();
 }
+function gifErase(p, w) { // borracha apaga animadinhos que tocar
+  const L = gifList(); if (!L.length) return; const W = paint.width, H = paint.height, cl = curClip();
+  for (let i = L.length - 1; i >= 0; i--) { const g = L[i]; if (g === GSEL) continue; if (cl && (g.u * W < cl[0] || g.u * W > cl[2] || g.v * H < cl[1] || g.v * H > cl[3])) continue;
+    if (Math.hypot(p[0] - g.u * W, p[1] - g.v * H) < g.s * W * .75 + w / 2) { gifUndo(); L.splice(i, 1); saveGifs(); gDel(g.id); sfx('pop'); } }
+}
 function gifUndo() { redo = []; undo.push({ gifs: JSON.parse(JSON.stringify(gifList())), key: 'gifs.' + key() }); if (undo.length > UNDO_MAX) undo.shift(); }
 
 /* ---------- raspadinha ---------- */
@@ -1590,7 +1595,7 @@ $('dlgAI').addEventListener('close', () => { aiCtl?.abort(); try { TTS?.stop(); 
 
 /* ---------- juntos ao vivo ---------- */
 const LIVE = { on: false, room: null, n: 0, off: null }, OUT = [];
-function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 600) OUT.splice(0, OUT.length - 600); } }
+function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 600) OUT.splice(0, OUT.length - 600); MYLOG.push({ o, t: Date.now() }); while (MYLOG.length && Date.now() - MYLOG[0].t > 6000) MYLOG.shift(); } }
 const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'number' && isFinite(v), pt2 = q => Array.isArray(q) && num(q[0]) && num(q[1]), colOk = c => typeof c === 'string' && c.length < 40;
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
@@ -1651,6 +1656,7 @@ function liveClearOp(o) {
 const PXBUF = {};
 function sendRegion(x, ox, oy, w, h) {
   if (!LIVE.on || st.mode === 'anim' || w < 2 || h < 2) return;
+  if (splitOn()) { if (SPLIT.me < 0) return; const c = cellRect(SPLIT.me), x0 = Math.max(ox, c[0]), y0 = Math.max(oy, c[1]), x1 = Math.min(ox + w, c[2]), y1 = Math.min(oy + h, c[3]); if (x1 - x0 < 1 || y1 - y0 < 1) return; ox = Math.floor(x0); oy = Math.floor(y0); w = Math.ceil(x1) - ox; h = Math.ceil(y1) - oy; }
   const ly = st.mode === 'draw' ? LY.findIndex(l => l.x === x) : -1; if (st.mode === 'draw' && ly < 0) return;
   const W = x.canvas.width, H = x.canvas.height, k = Math.min(1, 700 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   c.getContext('2d').drawImage(x.canvas, ox, oy, w, h, 0, 0, c.width, c.height);
@@ -1666,7 +1672,7 @@ function gotRegion(o) {
   const im = new Image(); im.onload = () => {
     let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || !LY[o.ly]) return; ctx = LY[o.ly].x; }
     const W = ctx.canvas.width, H = ctx.canvas.height, [x, y, w, h] = [o.r[0] * W, o.r[1] * H, o.r[2] * W, o.r[3] * H];
-    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); logRemote({ im, ly: o.ly, r: o.r }); autosave();
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
   }; im.src = url;
 }
 /* ---------- dividir a folha no ao vivo ---------- */
