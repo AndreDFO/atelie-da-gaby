@@ -219,7 +219,7 @@ dialog h2{margin:0 0 10px;font:600 26px Fredoka,sans-serif;color:var(--pink)}
  <button class="dbtn" id="lvNew">Criar sala</button>
  <div id="lvCodeBox" hidden><p style="margin:10px 0 2px">Código da sala:</p><div id="lvCode" style="font:600 34px Fredoka,sans-serif;color:var(--pink);letter-spacing:1px"></div><a id="lvWa" class="dbtn alt" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
  <p style="margin:14px 0 4px">Ou entrar numa sala:</p>
- <div style="display:flex;gap:6px;justify-content:center"><input id="lvIn" placeholder="GABY-1234" autocomplete="off" maxlength="12" style="font:600 20px Fredoka,sans-serif;width:10em;text-transform:uppercase;padding:8px 12px;border-radius:12px;border:2px solid var(--line)"><button class="dbtn" id="lvJoin" style="margin-top:0">Entrar</button></div>
+ <div style="display:flex;gap:6px;justify-content:center"><input id="lvIn" placeholder="123456" autocomplete="off" maxlength="8" inputmode="numeric" pattern="[0-9]*" style="font:600 20px Fredoka,sans-serif;width:10em;text-transform:uppercase;padding:8px 12px;border-radius:12px;border:2px solid var(--line)"><button class="dbtn" id="lvJoin" style="margin-top:0">Entrar</button></div>
  <button class="dbtn alt" data-close>Fechar</button></dialog>
 <dialog id="ask"><p id="askT">Apagar o desenho e começar de novo?</p><button class="dbtn" id="yesClear">Apagar</button> <button class="dbtn" id="clrMine" hidden>Apagar só a minha parte</button> <button class="dbtn" id="clrReq" hidden>Apagar a folha toda</button> <button class="dbtn alt" data-close>Não</button></dialog>
 <dialog id="dlgPerm"><p id="permT" style="font-size:19px;margin:0 0 6px">A outra pessoa quer apagar a folha toda. Pode apagar?</p><button class="dbtn" id="permYes">Pode apagar</button> <button class="dbtn alt" id="permNo">Não</button></dialog>
@@ -1731,9 +1731,9 @@ function startLive(r, msg) {
   const u2 = r.onPeers(ch => { const more = ch.peers.length > LIVE.n; LIVE.n = ch.peers.length; showBadge(); if (more) { gAll(true); if (Date.now() - LIVE.t0 > 6000) setTimeout(sendFull, 800); } }, () => { });
   LIVE.off = () => { u1(); u2(); r.close && r.close(); }; SPLIT.n = 1; SPLIT.ts = 0; SPLIT.me = -1; SPLIT.peers = {}; showBadge(); sync(); toast(msg); sendCtl(); drawSplit();
 }
-const newCode = () => 'GABY-' + String(1000 + Math.random() * 9000 | 0);
+const newCode = () => String(100000 + Math.random() * 900000 | 0);
 async function joinCode(code) {
-  code = (code || '').toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (!/^[A-Z0-9-]{4,12}$/.test(code)) return toast('Digite o código da sala, tipo GABY-1234.');
+  code = (code || '').replace(/\D/g, ''); if (!/^\d{4,8}$/.test(code)) return toast('Digite o número da sala, tipo 123456.');
   toast('Conectando…'); let r; try { r = await mqttRoom(code); } catch { return toast('Não consegui conectar. Confira a internet.'); }
   $('dlgLive').open && $('dlgLive').close(); startLive(r, 'Ao vivo na sala ' + code + '!');
 }
