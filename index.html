@@ -736,6 +736,16 @@ let saveT;
 function autosave() { recordFrame(); clearTimeout(saveT); if (st.mode === 'draw') { saveT = setTimeout(saveLayers, 400); return; } if (st.mode === 'anim') { saveT = setTimeout(commitFrame, 300); return; } saveT = setTimeout(() => { if (!store.set('sheet.' + key(), paint.toDataURL('image/jpeg', .85))) store.set('sheet.' + key(), null); }, 400); }
 let redo = [];
 const UNDO_MAX = 40;
+/* no ao vivo, o desfazer só tira o que EU fiz: depois de voltar a imagem, redesenha por cima o que os outros fizeram depois */
+var REMSEQ = 0, REPLAY = null; const REMLOG = [];
+function logRemote(e) { e.s = REMSEQ++; REMLOG.push(e); if (REMLOG.length > 30000) REMLOG.splice(0, REMLOG.length - 30000); }
+function replayRemote(x, ox, oy, w, h, seq) {
+  for (const e of REMLOG) {
+    if (e.s < seq) continue;
+    if (e.im) { const c = st.mode === 'draw' ? (LY[e.ly] && LY[e.ly].x) : pc; if (c !== x) continue; const W = x.canvas.width, H = x.canvas.height, r = [e.r[0] * W, e.r[1] * H, e.r[2] * W, e.r[3] * H]; x.save(); x.beginPath(); x.rect(ox, oy, w, h); x.clip(); x.globalCompositeOperation = 'source-over'; x.clearRect(r[0], r[1], r[2], r[3]); x.drawImage(e.im, r[0], r[1], r[2], r[3]); x.restore(); continue; }
+    REPLAY = { x, cl: [ox, oy, ox + w, oy + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; }
+  }
+}
 function shrinkUndo(u) {
   if (!u || u.gifs || u.ox != null || !u.x || !u.d) return; const c = u.x.canvas, W = u.d.width, H = u.d.height;
   if (c.width !== W || c.height !== H) return;
@@ -746,8 +756,8 @@ function shrinkUndo(u) {
   for (let y = 0; y < h; y++) D.set(A.subarray((y + y0) * W + x0, (y + y0) * W + x0 + w), y * w);
   u.d = d; u.ox = x0; u.oy = y0;
 }
-function pushUndo() { redo = []; shrinkUndo(undo[undo.length - 1]); undo.push({ x: pc, d: pc.getImageData(0, 0, paint.width, paint.height) }); if (undo.length > UNDO_MAX) undo.shift(); }
-function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); const cur = GC[u.key] || [], N = u.gifs.concat(cur.filter(g => G_REM.has(g.id) && !u.gifs.some(y => y.id === g.id))); GC[u.key] = N; GSEL = null; showGSel(); store.set(u.key, N); if (u.key === 'gifs.' + key()) { cur.forEach(g => { if (!N.some(y => y.id === g.id)) gDel(g.id); }); u.gifs.forEach(gUp); } return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy }); u.x.putImageData(u.d, ox, oy); autosave(); sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
+function pushUndo() { redo = []; shrinkUndo(undo[undo.length - 1]); undo.push({ x: pc, d: pc.getImageData(0, 0, paint.width, paint.height), seq: REMSEQ }); if (undo.length > UNDO_MAX) undo.shift(); }
+function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); const cur = GC[u.key] || [], N = u.gifs.concat(cur.filter(g => G_REM.has(g.id) && !u.gifs.some(y => y.id === g.id))); GC[u.key] = N; GSEL = null; showGSel(); store.set(u.key, N); if (u.key === 'gifs.' + key()) { cur.forEach(g => { if (!N.some(y => y.id === g.id)) gDel(g.id); }); u.gifs.forEach(gUp); } return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy, seq: REMSEQ }); u.x.putImageData(u.d, ox, oy); if (u.seq != null) replayRemote(u.x, ox, oy, u.d.width, u.d.height, u.seq); autosave(); sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
 
 /* ---------- camadas (Desenhar) ---------- */
 let LY = [], LA = 0;
@@ -1588,8 +1598,11 @@ function applyOp(o) {
   if (gifOp(o)) return;
   if (o.t === 'px') return gotRegion(o);
   if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
+  if (!REPLAY) { if (!['s', 'st', 'sh', 'tx', 'f'].includes(o.t)) return; logRemote({ o }); }
   REMOTE_CL = Array.isArray(o.cl) && o.cl.length === 4 && o.cl.every(num) ? [o.cl[0] * W, o.cl[1] * H, o.cl[2] * W, o.cl[3] * H] : null;
+  if (REPLAY) { const a = REPLAY.cl, b = REMOTE_CL || [0, 0, W, H]; REMOTE_CL = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]; if (REMOTE_CL[2] <= REMOTE_CL[0] || REMOTE_CL[3] <= REMOTE_CL[1]) { REMOTE_CL = null; return; } }
   let swap = null; if (st.mode === 'draw' && Number.isInteger(o.ly) && o.ly >= 0 && o.ly < MAXL) { while (LY.length <= o.ly) { LY.push(mkLayer(paint.width, paint.height)); placeLayers(); renderLayers(); } if (o.ly !== LA) { swap = [paint, pc]; paint = LY[o.ly].c; pc = LY[o.ly].x; } }
+  if (REPLAY && pc !== REPLAY.x) { REMOTE_CL = null; if (swap) [paint, pc] = swap; return; }
   remote = true;
   try {
     if (o.t === 's' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, BRUSHES)) primSeg(P(o.a), P(o.b), Math.min(o.w, .2) * W, o.c, o.k, !!o.e, {});
@@ -1652,7 +1665,7 @@ function gotRegion(o) {
   const im = new Image(); im.onload = () => {
     let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || !LY[o.ly]) return; ctx = LY[o.ly].x; }
     const W = ctx.canvas.width, H = ctx.canvas.height, [x, y, w, h] = [o.r[0] * W, o.r[1] * H, o.r[2] * W, o.r[3] * H];
-    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); autosave();
+    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); logRemote({ im, ly: o.ly, r: o.r }); autosave();
   }; im.src = url;
 }
 /* ---------- dividir a folha no ao vivo ---------- */
