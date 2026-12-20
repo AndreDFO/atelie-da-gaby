@@ -221,7 +221,8 @@ dialog h2{margin:0 0 10px;font:600 26px Fredoka,sans-serif;color:var(--pink)}
  <p style="margin:14px 0 4px">Ou entrar numa sala:</p>
  <div style="display:flex;gap:6px;justify-content:center"><input id="lvIn" placeholder="GABY-1234" autocomplete="off" maxlength="12" style="font:600 20px Fredoka,sans-serif;width:10em;text-transform:uppercase;padding:8px 12px;border-radius:12px;border:2px solid var(--line)"><button class="dbtn" id="lvJoin" style="margin-top:0">Entrar</button></div>
  <button class="dbtn alt" data-close>Fechar</button></dialog>
-<dialog id="ask"><p>Apagar o desenho e começar de novo?</p><button class="dbtn" id="yesClear">Apagar</button> <button class="dbtn alt" data-close>Não</button></dialog>
+<dialog id="ask"><p id="askT">Apagar o desenho e começar de novo?</p><button class="dbtn" id="yesClear">Apagar</button> <button class="dbtn" id="clrMine" hidden>Apagar só a minha parte</button> <button class="dbtn" id="clrReq" hidden>Apagar a folha toda</button> <button class="dbtn alt" data-close>Não</button></dialog>
+<dialog id="dlgPerm"><p id="permT" style="font-size:19px;margin:0 0 6px">A outra pessoa quer apagar a folha toda. Pode apagar?</p><button class="dbtn" id="permYes">Pode apagar</button> <button class="dbtn alt" id="permNo">Não</button></dialog>
 
 <script>
 {
@@ -1231,7 +1232,7 @@ document.addEventListener('click', e => {
   else if (A.timer && /^a_|yesClear/.test(b.id)) stopPlay(true);
   else if (b.id === 'a_undo') doUndo(undo, redo);
   else if (b.id === 'a_redo') doUndo(redo, undo);
-  else if (b.id === 'a_trash') $('ask').showModal();
+  else if (b.id === 'a_trash') { const lv = LIVE.on && st.mode !== 'anim'; $('askT').textContent = lv ? 'O que você quer apagar? Vai aparecer nas duas telas.' : 'Apagar o desenho e começar de novo?'; $('yesClear').hidden = lv; $('clrReq').hidden = !lv; $('clrMine').hidden = !(lv && splitOn() && SPLIT.me >= 0); $('ask').showModal(); }
   else if (b.id === 'yesClear') { $('ask').close(); clearAll(false); }
   else if (0) { if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); } if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); } }
   else if (b.id === 'a_save') keep();
@@ -1567,6 +1568,7 @@ const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'nu
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
   if (o.t === 'ctl') return splitCtl(o);
+  if (liveClearOp(o)) return;
   if (o.t === 'px') return gotRegion(o);
   if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
   REMOTE_CL = Array.isArray(o.cl) && o.cl.length === 4 && o.cl.every(num) ? [o.cl[0] * W, o.cl[1] * H, o.cl[2] * W, o.cl[3] * H] : null;
@@ -1590,6 +1592,29 @@ function clearAll(fromRemote) {
   if (!fromRemote && LIVE.on && st.mode !== 'anim') OUT.push({ t: 'clr', m: st.mode, k: key() });
   if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); }
   if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); }
+}
+/* ---------- apagar no ao vivo ---------- */
+function clearRect(r) { // r normalizado
+  const tg = st.mode === 'draw' ? LY.map(l => l.x) : [pc];
+  tg.forEach(x => { const W = x.canvas.width, H = x.canvas.height; x.save(); x.globalCompositeOperation = 'source-over'; if (st.mode === 'draw') x.clearRect(r[0] * W, r[1] * H, r[2] * W, r[3] * H); else { x.fillStyle = '#fff'; x.fillRect(r[0] * W, r[1] * H, r[2] * W, r[3] * H); } x.restore(); });
+  undo = []; redo = []; autosave();
+}
+$('clrMine').addEventListener('click', e => { e.stopPropagation(); $('ask').close(); if (!(splitOn() && SPLIT.me >= 0)) return; const c = cellRect(SPLIT.me), W = paint.width, H = paint.height, r = [c[0] / W, c[1] / H, (c[2] - c[0]) / W, (c[3] - c[1]) / H]; clearRect(r); OUT.push({ t: 'clrc', r, m: st.mode, k: key() }); toast('Sua parte foi apagada.'); });
+const CREQ = { id: null, yes: 0, need: 0, t: null }; let permFor = null;
+$('clrReq').addEventListener('click', e => {
+  e.stopPropagation(); $('ask').close(); const others = Math.max(1, (LIVE.n || 1) - 1);
+  CREQ.id = ME + Date.now().toString(36); CREQ.yes = 0; CREQ.need = others; clearTimeout(CREQ.t);
+  OUT.push({ t: 'clrq', id: CREQ.id, m: st.mode, k: key() }); toast('Pedindo para a outra pessoa deixar…');
+  CREQ.t = setTimeout(() => { if (CREQ.id) { CREQ.id = null; toast('Ninguém respondeu. A folha não foi apagada.'); } }, 30000);
+});
+function permAnswer(ok) { if (!permFor) return; OUT.push({ t: 'clra', id: permFor, ok: !!ok }); permFor = null; $('dlgPerm').open && $('dlgPerm').close(); if (!ok) toast('Você não deixou apagar.'); }
+$('permYes').addEventListener('click', e => { e.stopPropagation(); permAnswer(true); });
+$('permNo').addEventListener('click', e => { e.stopPropagation(); permAnswer(false); });
+function liveClearOp(o) {
+  if (o.t === 'clrc') { if (o.m === st.mode && o.k === key() && Array.isArray(o.r) && o.r.length === 4 && o.r.every(num)) { clearRect(o.r); toast('A outra pessoa apagou a parte dela.'); } return true; }
+  if (o.t === 'clrq') { if (typeof o.id === 'string' && o.m === st.mode && o.k === key()) { permFor = o.id; if (!$('dlgPerm').open) $('dlgPerm').showModal(); sfx('pop'); } return true; }
+  if (o.t === 'clra') { if (o.id !== CREQ.id || !CREQ.id) return true; if (!o.ok) { CREQ.id = null; clearTimeout(CREQ.t); toast('A outra pessoa não deixou apagar.'); } else if (++CREQ.yes >= CREQ.need) { CREQ.id = null; clearTimeout(CREQ.t); clearAll(false); toast('Folha apagada nas duas telas.'); } return true; }
+  return false;
 }
 /* ---------- desfazer no ao vivo: manda o pedaço que mudou ---------- */
 const PXBUF = {};
