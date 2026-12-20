@@ -1399,12 +1399,12 @@ GANIM.heartRain = (x, t, r, c) => { for (let i = 0; i < 6; i++) { const ph = (t 
 GANIM.shooting = (x, t, r) => { const q = (t / GPER) % 1, X = -r + q * r * 2, Y = -r * .6 + q * r * 1.2; const g = x.createLinearGradient(X - r * .8, Y - r * .5, X, Y); g.addColorStop(0, '#ffd23f00'); g.addColorStop(1, '#ffd23f'); x.strokeStyle = g; x.lineWidth = r * .15; x.lineCap = 'round'; x.beginPath(); x.moveTo(X - r * .8, Y - r * .5); x.lineTo(X, Y); x.stroke(); x.fillStyle = '#ffd23f'; stampPath(x, 'star', X, Y, r * .25); };
 const gifc = $('gifc'), gx = gifc.getContext('2d');
 function gifList() { if (st.mode === 'anim') return []; const k = 'gifs.' + key(); const L = GC[k] || (GC[k] = store.get(k, [])); for (const g of L) if (!g.id) g.id = Math.random().toString(36).slice(2, 10); return L; }
-const gClean = g => ({ id: g.id, k: g.k, st: g.st, u: g.u, v: g.v, s: g.s, c: g.c, a: g.a || 0 });
+const gClean = g => ({ id: g.id, k: g.k, st: g.st, u: g.u, v: g.v, s: g.s, c: g.c, a: g.a || 0, cl: g.cl });
 function gUp(g) { if (LIVE.on && g && st.mode !== 'anim') OUT.push({ t: 'g', m: st.mode, k: key(), g: gClean(g) }); }
 function gDel(id) { if (LIVE.on && id && st.mode !== 'anim') OUT.push({ t: 'gd', m: st.mode, k: key(), id }); }
 function gAll(merge) { if (LIVE.on && st.mode !== 'anim') OUT.push({ t: 'gl', m: st.mode, k: key(), L: gifList().map(gClean), mg: merge ? 1 : 0 }); }
 let gLast = 0; const G_REM = new Set();
-function gOk(g) { return g && typeof g === 'object' && typeof g.id === 'string' && g.id.length < 20 && num(g.u) && num(g.v) && num(g.s) && num(g.a) && colOk(g.c) && (g.st ? okK(g.st, STAMPS) : GANIM.hasOwnProperty(g.k)); }
+function gOk(g) { return g && typeof g === 'object' && typeof g.id === 'string' && g.id.length < 20 && num(g.u) && num(g.v) && num(g.s) && num(g.a) && colOk(g.c) && (g.cl == null || (Array.isArray(g.cl) && g.cl.length === 4 && g.cl.every(num))) && (g.st ? okK(g.st, STAMPS) : GANIM.hasOwnProperty(g.k)); }
 function gifOp(o) {
   if (o.t !== 'g' && o.t !== 'gd' && o.t !== 'gl') return false;
   if (o.m !== st.mode || o.k !== key() || st.mode === 'anim') return true;
@@ -1416,7 +1416,7 @@ function gifOp(o) {
   store.set('gifs.' + key(), L); if (GSEL) showGSel(); return true;
 }
 function saveGifs() { if (st.mode !== 'anim') store.set('gifs.' + key(), gifList()); }
-function drawGifs(x, W, H, t) { for (const g of gifList()) { const f = g.st ? (x, t, r, c) => { x.fillStyle = c; stampPath(x, g.st, 0, 0, r); } : GANIM[g.k]; if (!f) continue; x.save(); x.translate(g.u * W, g.v * H); x.rotate(g.a || 0); x.lineCap = x.lineJoin = 'round'; f(x, t, g.s * W, g.c); x.restore(); } }
+function drawGifs(x, W, H, t) { for (const g of gifList()) { const f = g.st ? (x, t, r, c) => { x.fillStyle = c; stampPath(x, g.st, 0, 0, r); } : GANIM[g.k]; if (!f) continue; x.save(); if (g.cl) { x.beginPath(); x.rect(g.cl[0] * W, g.cl[1] * H, (g.cl[2] - g.cl[0]) * W, (g.cl[3] - g.cl[1]) * H); x.clip(); } x.translate(g.u * W, g.v * H); x.rotate(g.a || 0); x.lineCap = x.lineJoin = 'round'; f(x, t, g.s * W, g.c); x.restore(); } }
 function gifLoop(now) {
   requestAnimationFrame(gifLoop); const t = now / 1000, L = gifList();
   const want = st.mode === 'draw' && LY.length ? LY[0].c : null;
@@ -1445,7 +1445,7 @@ function gifDown(p) {
   }
   if (!inPaper(p)) return;
   if (st.mode === 'draw' && LY[0] && whiteBase(LY[0].c)) { knockWhite(LY[0].c); saveLayers(); }
-  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .09, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .12, c: st.color, a: 0, id: Math.random().toString(36).slice(2, 10) }; gifList().push(g); gUp(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
+  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .09, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .12, c: st.color, a: 0, id: Math.random().toString(36).slice(2, 10) }; if (splitOn() && SPLIT.me >= 0) { const c = cellRect(SPLIT.me); g.cl = [c[0] / W, c[1] / H, c[2] / W, c[3] / H]; g.s = Math.min(g.s, (g.cl[2] - g.cl[0]) * .4, (g.cl[3] - g.cl[1]) * H / W * .4); } gifList().push(g); gUp(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
   if (gHint++ < 2) toast('Arraste para mover. Bolinha rosa: tamanho. Verde: girar. Toque fora para fixar.');
 }
 function gifMove(p) {
@@ -1453,6 +1453,7 @@ function gifMove(p) {
   if (GDRAG.m === 'rot') { g.a = Math.atan2(p[1] - g.v * H, p[0] - g.u * W) + Math.PI / 2; if (Math.abs(((g.a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2)) < .08) g.a = Math.round(g.a / (Math.PI / 2)) * Math.PI / 2; }
   else if (GDRAG.m === 'r') g.s = Math.max(.03, Math.min(.6, Math.hypot(p[0] - g.u * W, p[1] - g.v * H) / Math.SQRT2 / 1.05 / W)) || g.s; else if (0) g.s = Math.max(.03, Math.min(.6, Math.max(Math.abs(p[0] - g.u * W), Math.abs(p[1] - g.v * H)) / 1.05 / W));
   else { g.u = GDRAG.u0 + (p[0] - GDRAG.p0[0]) / W; g.v = GDRAG.v0 + (p[1] - GDRAG.p0[1]) / H; }
+  if (g.cl) { const mu = Math.min(g.s * .6, (g.cl[2] - g.cl[0]) / 2), mv = Math.min(g.s * .6 * W / H, (g.cl[3] - g.cl[1]) / 2); g.u = Math.max(g.cl[0] + mu, Math.min(g.cl[2] - mu, g.u)); g.v = Math.max(g.cl[1] + mv, Math.min(g.cl[3] - mv, g.v)); g.s = Math.min(g.s, Math.max(g.cl[2] - g.cl[0], (g.cl[3] - g.cl[1]) * H / W) * .6); }
   showGSel(); const n = performance.now(); if (n - gLast > 90) { gLast = n; gUp(g); }
 }
 function gifDeselect() {
