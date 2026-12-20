@@ -219,7 +219,7 @@ dialog h2{margin:0 0 10px;font:600 26px Fredoka,sans-serif;color:var(--pink)}
  <button class="dbtn" id="lvNew">Criar sala</button>
  <div id="lvCodeBox" hidden><p style="margin:10px 0 2px">Código da sala:</p><div id="lvCode" style="font:600 34px Fredoka,sans-serif;color:var(--pink);letter-spacing:1px"></div><a id="lvWa" class="dbtn alt" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener">Mandar no WhatsApp</a></div>
  <p style="margin:14px 0 4px">Ou entrar numa sala:</p>
- <div style="display:flex;gap:6px;justify-content:center"><input id="lvIn" placeholder="123456" autocomplete="off" maxlength="8" inputmode="numeric" pattern="[0-9]*" style="font:600 20px Fredoka,sans-serif;width:10em;text-transform:uppercase;padding:8px 12px;border-radius:12px;border:2px solid var(--line)"><button class="dbtn" id="lvJoin" style="margin-top:0">Entrar</button></div>
+ <div style="display:flex;gap:6px;justify-content:center"><input id="lvIn" placeholder="1234" autocomplete="off" maxlength="8" inputmode="numeric" pattern="[0-9]*" style="font:600 20px Fredoka,sans-serif;width:10em;text-transform:uppercase;padding:8px 12px;border-radius:12px;border:2px solid var(--line)"><button class="dbtn" id="lvJoin" style="margin-top:0">Entrar</button></div>
  <button class="dbtn alt" data-close>Fechar</button></dialog>
 <dialog id="ask"><p id="askT">Apagar o desenho e começar de novo?</p><button class="dbtn" id="yesClear">Apagar</button> <button class="dbtn" id="clrMine" hidden>Apagar só a minha parte</button> <button class="dbtn" id="clrReq" hidden>Apagar a folha toda</button> <button class="dbtn alt" data-close>Não</button></dialog>
 <dialog id="dlgPerm"><p id="permT" style="font-size:19px;margin:0 0 6px">A outra pessoa quer apagar a folha toda. Pode apagar?</p><button class="dbtn" id="permYes">Pode apagar</button> <button class="dbtn alt" id="permNo">Não</button></dialog>
@@ -713,7 +713,7 @@ function setSize(w, h) {
   pc.fillStyle = '#fff'; pc.fillRect(0, 0, w, h); lc.clearRect(0, 0, w, h); fitPaper();
 }
 function loadSheet() {
-  undo = []; redo = []; stopPlay(); resetView();
+  undo = []; redo = []; if (typeof resetLiveLog === 'function') resetLiveLog(); stopPlay(); resetView();
   if (st.mode === 'draw') return loadLayers();
   dropLayers();
   if (st.mode === 'anim') return loadAnim();
@@ -737,11 +737,26 @@ function autosave() { recordFrame(); clearTimeout(saveT); if (st.mode === 'draw'
 let redo = [];
 const UNDO_MAX = 40;
 /* no ao vivo, o desfazer só tira o que EU fiz: depois de voltar a imagem, redesenha por cima o que os outros fizeram depois */
-var REMSEQ = 0, REPLAY = null; const REMLOG = [], MYLOG = [];
-function logRemote(e) { e.s = REMSEQ++; REMLOG.push(e); if (REMLOG.length > 30000) REMLOG.splice(0, REMLOG.length - 30000); }
+var REMSEQ = 0, REPLAY = null, ACT = null, actN = 0; const REMLOG = [], MYLOG = [], HIDDEN = new Set(), RST = {}, RRD = {}, LASTAI = {};
+function logRemote(e) { e.s = REMSEQ++; e.k = st.mode + ':' + key(); REMLOG.push(e); if (REMLOG.length > 30000) REMLOG.splice(0, REMLOG.length - 30000); }
+const BASE = new Map();
+function baseFor(x) { if (!BASE.has(x)) { const c = document.createElement('canvas'); c.width = x.canvas.width; c.height = x.canvas.height; c.getContext('2d').drawImage(x.canvas, 0, 0); BASE.set(x, c); } }
+function resetLiveLog() { REMLOG.length = 0; BASE.clear(); HIDDEN.clear(); }
+function rebuild(x) { // refaz a camada: imagem do começo + tudo que não foi desfeito
+  const b = BASE.get(x); if (!b) return; const W = x.canvas.width, H = x.canvas.height, K = st.mode + ':' + key();
+  const ed = EDIT && EDIT.c === x ? EDIT : null, sh = !ed && shp && pc === x ? shp : null;
+  x.save(); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, W, H); x.drawImage(b, 0, 0); x.restore();
+  for (const e of REMLOG) {
+    if (e.k !== K || (e.o && e.o.ai && HIDDEN.has(e.o.ai))) continue;
+    if (e.im) { const c = st.mode === 'draw' ? (LY[e.ly] && LY[e.ly].x) : pc; if (c !== x) continue; const r = [e.r[0] * W, e.r[1] * H, e.r[2] * W, e.r[3] * H]; x.save(); x.globalCompositeOperation = 'source-over'; x.clearRect(r[0], r[1], r[2], r[3]); x.drawImage(e.im, r[0], r[1], r[2], r[3]); x.restore(); continue; }
+    REPLAY = { x, cl: [0, 0, W, H] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; }
+  }
+  if (ed) { ed.snap = x.getImageData(0, 0, W, H); drawEdit(); } if (sh) { sh.snap = x.getImageData(0, 0, W, H); drawShape(sh.b); }
+}
+function rebuildAction(ai) { const xs = new Set(); for (const e of REMLOG) if (e.o && e.o.ai === ai) { const x = st.mode === 'draw' ? (LY[e.o.ly] && LY[e.o.ly].x) : pc; if (x) xs.add(x); } xs.forEach(rebuild); }
 function replayRemote(x, ox, oy, w, h, seq) {
   for (const e of REMLOG) {
-    if (e.s < seq) continue;
+    if (e.s < seq || (e.o && e.o.ai && HIDDEN.has(e.o.ai))) continue;
     if (e.im) { const c = st.mode === 'draw' ? (LY[e.ly] && LY[e.ly].x) : pc; if (c !== x) continue; const W = x.canvas.width, H = x.canvas.height, r = [e.r[0] * W, e.r[1] * H, e.r[2] * W, e.r[3] * H]; x.save(); x.beginPath(); x.rect(ox, oy, w, h); x.clip(); x.globalCompositeOperation = 'source-over'; x.clearRect(r[0], r[1], r[2], r[3]); x.drawImage(e.im, r[0], r[1], r[2], r[3]); x.restore(); continue; }
     REPLAY = { x, cl: [ox, oy, ox + w, oy + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; }
   }
@@ -756,8 +771,8 @@ function shrinkUndo(u) {
   for (let y = 0; y < h; y++) D.set(A.subarray((y + y0) * W + x0, (y + y0) * W + x0 + w), y * w);
   u.d = d; u.ox = x0; u.oy = y0;
 }
-function pushUndo() { redo = []; shrinkUndo(undo[undo.length - 1]); undo.push({ x: pc, d: pc.getImageData(0, 0, paint.width, paint.height), seq: REMSEQ }); if (undo.length > UNDO_MAX) undo.shift(); }
-function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); const cur = GC[u.key] || [], N = u.gifs.concat(cur.filter(g => G_REM.has(g.id) && !u.gifs.some(y => y.id === g.id))); GC[u.key] = N; GSEL = null; showGSel(); store.set(u.key, N); if (u.key === 'gifs.' + key()) { cur.forEach(g => { if (!N.some(y => y.id === g.id)) gDel(g.id); }); u.gifs.forEach(gUp); } return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy, seq: REMSEQ }); u.x.putImageData(u.d, ox, oy); if (u.seq != null) replayRemote(u.x, ox, oy, u.d.width, u.d.height, u.seq); autosave(); sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
+function pushUndo() { redo = []; shrinkUndo(undo[undo.length - 1]); ACT = ME + '.' + (++actN); undo.push(LIVE.on && st.mode !== 'anim' ? { x: pc, live: 1, ai: ACT } : { x: pc, d: pc.getImageData(0, 0, paint.width, paint.height), seq: REMSEQ, ai: ACT }); if (undo.length > UNDO_MAX) undo.shift(); }
+function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); const cur = GC[u.key] || [], N = u.gifs.concat(cur.filter(g => G_REM.has(g.id) && !u.gifs.some(y => y.id === g.id))); GC[u.key] = N; GSEL = null; showGSel(); store.set(u.key, N); if (u.key === 'gifs.' + key()) { cur.forEach(g => { if (!N.some(y => y.id === g.id)) gDel(g.id); }); u.gifs.forEach(gUp); } return; } MYLOG.length = 0; if (u.live) { to.push(u); if (from === undo) HIDDEN.add(u.ai); else HIDDEN.delete(u.ai); rebuildAction(u.ai); autosave(); if (LIVE.on) OUT.push({ t: from === undo ? 'un' : 're', ai: u.ai, au: ME, m: st.mode, k: key() }); return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy, seq: REMSEQ, ai: u.ai }); if (u.ai) { if (from === undo) HIDDEN.add(u.ai); else HIDDEN.delete(u.ai); } u.x.putImageData(u.d, ox, oy); if (u.seq != null) replayRemote(u.x, ox, oy, u.d.width, u.d.height, u.seq); autosave(); if (LIVE.on && u.ai && st.mode !== 'anim') OUT.push({ t: from === undo ? 'un' : 're', ai: u.ai, au: ME, m: st.mode, k: key() }); else sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
 
 /* ---------- camadas (Desenhar) ---------- */
 let LY = [], LA = 0;
@@ -1097,7 +1112,7 @@ stage.addEventListener('pointerdown', e => {
   if (st.mode === '3d' || paper.style.display === 'none') return;
   e.preventDefault(); ptrs.set(e.pointerId, e); stage.setPointerCapture(e.pointerId);
   if (ptrs.size === 2) {
-    if (down || block === 'tap') { const u = undo.pop(); if (u && u.x) { u.x.putImageData(u.d, u.ox || 0, u.oy || 0); autosave(); } }
+    if (down || block === 'tap') { const u = undo.pop(); if (u && u.live) { down = false; shp = null; HIDDEN.add(u.ai); rebuildAction(u.ai); autosave(); if (LIVE.on) OUT.push({ t: 'un', ai: u.ai, au: ME, m: st.mode, k: key() }); } else if (u && u.x && u.d) { u.x.putImageData(u.d, u.ox || 0, u.oy || 0); autosave(); } }
     down = false; shp = null; GDRAG = null; block = true; startPinch(); return;
   }
   if (ptrs.size > 2 || block === true || A.timer) return;
@@ -1597,13 +1612,14 @@ $('dlgAI').addEventListener('close', () => { aiCtl?.abort(); try { TTS?.stop(); 
 
 /* ---------- juntos ao vivo ---------- */
 const LIVE = { on: false, room: null, n: 0, off: null }, OUT = [];
-function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 6000) OUT.splice(0, OUT.length - 6000); MYLOG.push({ o, t: Date.now() }); while (MYLOG.length && Date.now() - MYLOG[0].t > 6000) MYLOG.shift(); } }
+function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; o.ai = ACT; o.au = ME; baseFor(pc); logRemote({ o }); const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 6000) OUT.splice(0, OUT.length - 6000); MYLOG.push({ o, t: Date.now() }); while (MYLOG.length && Date.now() - MYLOG[0].t > 6000) MYLOG.shift(); } }
 const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'number' && isFinite(v), pt2 = q => Array.isArray(q) && num(q[0]) && num(q[1]), colOk = c => typeof c === 'string' && c.length < 40;
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
   if (o.t === 'ctl') return splitCtl(o);
   if (liveClearOp(o)) return;
   if (gifOp(o)) return;
+  if (o.t === 'un' || o.t === 're') return remoteUndo(o);
   if (o.t === 'px') return gotRegion(o);
   if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
   if (!REPLAY) { if (!['s', 'st', 'sh', 'tx', 'f'].includes(o.t)) return; logRemote({ o }); }
@@ -1613,6 +1629,7 @@ function applyOp(o) {
   if (REPLAY && pc !== REPLAY.x) { REMOTE_CL = null; if (swap) [paint, pc] = swap; return; }
   const ed = !REPLAY && EDIT && EDIT.c === pc ? EDIT : null, sh = !REPLAY && !swap && !ed && shp ? shp : null;
   if (ed) pc.putImageData(ed.snap, 0, 0); else if (sh) pc.putImageData(sh.snap, 0, 0);
+  if (!REPLAY) baseFor(pc);
   remote = true;
   try {
     if (o.t === 's' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, BRUSHES)) primSeg(P(o.a), P(o.b), Math.min(o.w, .2) * W, o.c, o.k, !!o.e, {});
@@ -1629,6 +1646,7 @@ setInterval(() => {
 }, 110);
 function showBadge() { $('liveBadge').hidden = !LIVE.on; $('liveBadge').textContent = 'Ao vivo' + (LIVE.room && LIVE.room.code ? ' ' + LIVE.room.code : '') + ' · ' + Math.max(1, LIVE.n) + (LIVE.n > 1 ? ' pessoas' : ' pessoa'); }
 function clearAll(fromRemote) {
+  resetLiveLog(); undo = []; redo = [];
   if (shp) { shp = null; down = false; } if (EDIT) { EDIT = null; showSel(); }
   if (!fromRemote && LIVE.on && st.mode !== 'anim') OUT.push({ t: 'clr', m: st.mode, k: key() });
   if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); }
@@ -1641,7 +1659,7 @@ function clearRect(r) { // r normalizado
   tg.forEach(x => { const W = x.canvas.width, H = x.canvas.height, x0 = Math.floor(r[0] * W) - 1, y0 = Math.floor(r[1] * H) - 1, x1 = Math.ceil((r[0] + r[2]) * W) + 1, y1 = Math.ceil((r[1] + r[3]) * H) + 1; x.save(); x.globalCompositeOperation = 'source-over'; if (st.mode === 'draw') x.clearRect(x0, y0, x1 - x0, y1 - y0); else { x.fillStyle = '#fff'; x.fillRect(x0, y0, x1 - x0, y1 - y0); } x.restore(); });
   if (st.mode !== 'anim') { const L = gifList(); for (let i = L.length - 1; i >= 0; i--) { const g = L[i]; if (g.u >= r[0] && g.u <= r[0] + r[2] && g.v >= r[1] && g.v <= r[1] + r[3]) { if (g === GSEL) { GSEL = null; GDRAG = null; showGSel(); } L.splice(i, 1); } } store.set('gifs.' + key(), L); }
   if (ed) { ed.snap = ed.c.getImageData(0, 0, ed.c.canvas.width, ed.c.canvas.height); drawEdit(); } if (sh) { sh.snap = pc.getImageData(0, 0, pc.canvas.width, pc.canvas.height); drawShape(sh.b); }
-  undo = []; redo = []; autosave();
+  undo = []; redo = []; resetLiveLog(); autosave();
 }
 $('clrMine').addEventListener('click', e => { e.stopPropagation(); $('ask').close(); if (!(splitOn() && SPLIT.me >= 0)) return; const c = cellRect(SPLIT.me), W = paint.width, H = paint.height, r = [c[0] / W, c[1] / H, (c[2] - c[0]) / W, (c[3] - c[1]) / H]; clearRect(r); OUT.push({ t: 'clrc', r, m: st.mode, k: key() }); toast('Sua parte foi apagada.'); });
 const CREQ = { id: null, yes: 0, need: 0, t: null }; let permFor = null;
@@ -1671,6 +1689,10 @@ function sendRegion(x, ox, oy, w, h, full) {
   const d = c.toDataURL('image/webp', .85), id = ME + Date.now().toString(36), n = Math.ceil(d.length / 2800);
   for (let i = 0; i < n; i++) OUT.push({ t: 'px', id, i, n, d: d.slice(i * 2800, (i + 1) * 2800), ly, r: [ox / W, oy / H, w / W, h / H], m: st.mode, k: key() });
 }
+function remoteUndo(o) { // desfazer/refazer de outra pessoa: some só o que ELA fez
+  if (typeof o.ai !== 'string' || o.m !== st.mode || o.k !== key() || st.mode === 'anim') return;
+  if (o.t === 'un') HIDDEN.add(o.ai); else HIDDEN.delete(o.ai); rebuildAction(o.ai); autosave();
+}
 function sendFull() { // quem já estava na sala manda a folha inteira para quem chegou
   if (!LIVE.on || st.mode === 'anim') return; const L = st.mode === 'draw' ? LY.map(l => l.x) : [pc];
   L.forEach(x => sendRegion(x, 0, 0, x.canvas.width, x.canvas.height, true));
@@ -1684,7 +1706,7 @@ function gotRegion(o) {
   const im = new Image(); im.onload = () => {
     let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || o.ly < 0 || o.ly >= MAXL) return; while (LY.length <= o.ly) { LY.push(mkLayer(paint.width, paint.height)); placeLayers(); renderLayers(); } ctx = LY[o.ly].x; }
     const W = ctx.canvas.width, H = ctx.canvas.height, [x, y, w, h] = [o.r[0] * W, o.r[1] * H, o.r[2] * W, o.r[3] * H];
-    const ed = EDIT && EDIT.c === ctx ? EDIT : null; if (ed) ctx.putImageData(ed.snap, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); if (ed) { ed.snap = ctx.getImageData(0, 0, W, H); drawEdit(); } logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
+    const ed = EDIT && EDIT.c === ctx ? EDIT : null; if (ed) ctx.putImageData(ed.snap, 0, 0); baseFor(ctx); ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); if (ed) { ed.snap = ctx.getImageData(0, 0, W, H); drawEdit(); } logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
   }; im.src = url;
 }
 /* ---------- dividir a folha no ao vivo ---------- */
@@ -1726,14 +1748,14 @@ async function mqttRoom(code) {
     close: () => { clearInterval(hb); try { cl.end(true); } catch { } } };
 }
 function startLive(r, msg) {
-  LIVE.room = r; LIVE.on = true; LIVE.t0 = Date.now();
+  LIVE.room = r; LIVE.on = true; LIVE.t0 = Date.now(); resetLiveLog(); undo = []; redo = [];
   const u1 = r.on('op', m => { if (m.sameTab || !LIVE.on) return; const o = m.data && m.data.o; if (!Array.isArray(o)) return; o.slice(0, 400).forEach(x => { try { applyOp(x); } catch { } }); autosave(); }, () => { });
   const u2 = r.onPeers(ch => { const more = ch.peers.length > LIVE.n; LIVE.n = ch.peers.length; showBadge(); if (more) { gAll(true); if (Date.now() - LIVE.t0 > 6000) setTimeout(sendFull, 800); } }, () => { });
   LIVE.off = () => { u1(); u2(); r.close && r.close(); }; SPLIT.n = 1; SPLIT.ts = 0; SPLIT.me = -1; SPLIT.peers = {}; showBadge(); sync(); toast(msg); sendCtl(); drawSplit();
 }
-const newCode = () => String(100000 + Math.random() * 900000 | 0);
+const newCode = () => String(1000 + Math.random() * 9000 | 0);
 async function joinCode(code) {
-  code = (code || '').replace(/\D/g, ''); if (!/^\d{4,8}$/.test(code)) return toast('Digite o número da sala, tipo 123456.');
+  code = (code || '').replace(/\D/g, ''); if (!/^\d{4,8}$/.test(code)) return toast('Digite o número da sala, tipo 1234.');
   toast('Conectando…'); let r; try { r = await mqttRoom(code); } catch { return toast('Não consegui conectar. Confira a internet.'); }
   $('dlgLive').open && $('dlgLive').close(); startLive(r, 'Ao vivo na sala ' + code + '!');
 }
