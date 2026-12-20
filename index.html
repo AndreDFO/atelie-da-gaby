@@ -1409,7 +1409,7 @@ function gifOp(o) {
   if (o.t !== 'g' && o.t !== 'gd' && o.t !== 'gl') return false;
   if (o.m !== st.mode || o.k !== key() || st.mode === 'anim') return true;
   const L = gifList();
-  if (o.t === 'g') { if (!gOk(o.g)) return true; const g = gClean(o.g); G_REM.add(g.id); g.s = Math.max(.02, Math.min(.6, g.s)); const e = L.find(x => x.id === g.id); if (e) { if (e !== GSEL || !GDRAG) Object.assign(e, g); } else L.push(g); }
+  if (o.t === 'g') { if (!gOk(o.g)) return true; const g = gClean(o.g); G_REM.add(g.id); g.s = Math.max(.005, Math.min(.6, g.s)); const e = L.find(x => x.id === g.id); if (e) { if (e !== GSEL || !GDRAG) Object.assign(e, g); } else L.push(g); }
   else if (o.t === 'gd') { const i = L.findIndex(x => x.id === o.id); if (i >= 0) { if (L[i] === GSEL) { GSEL = null; GDRAG = null; showGSel(); } L.splice(i, 1); } }
   else if (Array.isArray(o.L) && o.mg) { for (const x of o.L.slice(0, 200)) if (gOk(x) && !L.some(y => y.id === x.id)) { G_REM.add(x.id); L.push(gClean(x)); } }
   else if (Array.isArray(o.L)) { const N = o.L.filter(gOk).slice(0, 200).map(gClean); if (GSEL) { const m = N.findIndex(x => x.id === GSEL.id); if (m >= 0) N[m] = GSEL; else { GSEL = null; GDRAG = null; showGSel(); } } L.length = 0; L.push(...N); }
@@ -1427,7 +1427,7 @@ function gifLoop(now) {
 requestAnimationFrame(gifLoop);
 function showGSel() {
   const el = $('selbox'); if (!GSEL) { if (!EDIT) el.style.display = 'none'; return; }
-  const W = paint.width, H = paint.height, R = GSEL.s * W * 1.05, l = GSEL.u * W - R, tp = GSEL.v * H - R;
+  const W = paint.width, H = paint.height, R = Math.max(GSEL.s * W * 1.05, 22 * W / paint.getBoundingClientRect().width), l = GSEL.u * W - R, tp = GSEL.v * H - R;
   Object.assign(el.style, { display: 'block', left: l / W * 100 + '%', top: tp / H * 100 + '%', width: 2 * R / W * 100 + '%', height: 2 * R / H * 100 + '%' });
   Object.assign(el.querySelector('.h').style, { left: '100%', top: '100%' }); Object.assign(el.querySelector('.d').style, { left: '0%', top: '0%' });
   el.querySelector('.r').style.display = 'block'; el.style.transform = `rotate(${GSEL.a || 0}rad)`;
@@ -1435,7 +1435,7 @@ function showGSel() {
 function gifDown(p) {
   const W = paint.width, H = paint.height, k = W / paint.getBoundingClientRect().width * V.s, hr = 30 * k / V.s;
   if (GSEL) {
-    const g = GSEL, R = g.s * W * 1.05, cx = g.u * W, cy = g.v * H, a = g.a || 0, cpx = W / paint.getBoundingClientRect().width;
+    const g = GSEL, R = Math.max(g.s * W * 1.05, 22 * W / paint.getBoundingClientRect().width), cx = g.u * W, cy = g.v * H, a = g.a || 0, cpx = W / paint.getBoundingClientRect().width;
     const loc = [(p[0] - cx) * Math.cos(-a) - (p[1] - cy) * Math.sin(-a), (p[0] - cx) * Math.sin(-a) + (p[1] - cy) * Math.cos(-a)];
     if (Math.hypot(loc[0], loc[1] + R + 30 * cpx) < hr) { GDRAG = { m: 'rot' }; return; }
     if (Math.hypot(loc[0] - R, loc[1] - R) < hr) { GDRAG = { m: 'r' }; return; }
@@ -1445,13 +1445,13 @@ function gifDown(p) {
   }
   if (!inPaper(p)) return;
   if (st.mode === 'draw' && LY[0] && whiteBase(LY[0].c)) { knockWhite(LY[0].c); saveLayers(); }
-  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .09, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .12, c: st.color, a: 0, id: Math.random().toString(36).slice(2, 10) }; if (splitOn() && SPLIT.me >= 0) { const c = cellRect(SPLIT.me); g.cl = [c[0] / W, c[1] / H, c[2] / W, c[3] / H]; g.s = Math.min(g.s, (g.cl[2] - g.cl[0]) * .4, (g.cl[3] - g.cl[1]) * H / W * .4); } gifList().push(g); gUp(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
+  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .055, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .07, c: st.color, a: 0, id: Math.random().toString(36).slice(2, 10) }; if (splitOn() && SPLIT.me >= 0) { const c = cellRect(SPLIT.me); g.cl = [c[0] / W, c[1] / H, c[2] / W, c[3] / H]; g.s = Math.min(g.s, (g.cl[2] - g.cl[0]) * .4, (g.cl[3] - g.cl[1]) * H / W * .4); } gifList().push(g); gUp(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
   if (gHint++ < 2) toast('Arraste para mover. Bolinha rosa: tamanho. Verde: girar. Toque fora para fixar.');
 }
 function gifMove(p) {
   const g = GSEL; if (!g) return; const W = paint.width, H = paint.height;
   if (GDRAG.m === 'rot') { g.a = Math.atan2(p[1] - g.v * H, p[0] - g.u * W) + Math.PI / 2; if (Math.abs(((g.a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2)) < .08) g.a = Math.round(g.a / (Math.PI / 2)) * Math.PI / 2; }
-  else if (GDRAG.m === 'r') g.s = Math.max(.03, Math.min(.6, Math.hypot(p[0] - g.u * W, p[1] - g.v * H) / Math.SQRT2 / 1.05 / W)) || g.s; else if (0) g.s = Math.max(.03, Math.min(.6, Math.max(Math.abs(p[0] - g.u * W), Math.abs(p[1] - g.v * H)) / 1.05 / W));
+  else if (GDRAG.m === 'r') g.s = Math.max(.006, Math.min(.6, Math.hypot(p[0] - g.u * W, p[1] - g.v * H) / Math.SQRT2 / 1.05 / W)) || g.s; else if (0) g.s = Math.max(.03, Math.min(.6, Math.max(Math.abs(p[0] - g.u * W), Math.abs(p[1] - g.v * H)) / 1.05 / W));
   else { g.u = GDRAG.u0 + (p[0] - GDRAG.p0[0]) / W; g.v = GDRAG.v0 + (p[1] - GDRAG.p0[1]) / H; }
   if (g.cl) { const mu = Math.min(g.s * .6, (g.cl[2] - g.cl[0]) / 2), mv = Math.min(g.s * .6 * W / H, (g.cl[3] - g.cl[1]) / 2); g.u = Math.max(g.cl[0] + mu, Math.min(g.cl[2] - mu, g.u)); g.v = Math.max(g.cl[1] + mv, Math.min(g.cl[3] - mv, g.v)); g.s = Math.min(g.s, Math.max(g.cl[2] - g.cl[0], (g.cl[3] - g.cl[1]) * H / W) * .6); }
   showGSel(); const n = performance.now(); if (n - gLast > 90) { gLast = n; gUp(g); }
