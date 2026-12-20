@@ -1562,13 +1562,14 @@ $('dlgAI').addEventListener('close', () => { aiCtl?.abort(); try { TTS?.stop(); 
 
 /* ---------- juntos ao vivo ---------- */
 const LIVE = { on: false, room: null, n: 0, off: null }, OUT = [];
-function rec(o) { if (LIVE.on) { const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 600) OUT.splice(0, OUT.length - 600); } }
+function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 600) OUT.splice(0, OUT.length - 600); } }
 const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'number' && isFinite(v), pt2 = q => Array.isArray(q) && num(q[0]) && num(q[1]), colOk = c => typeof c === 'string' && c.length < 40;
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
   if (o.t === 'ctl') return splitCtl(o);
   if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
   REMOTE_CL = Array.isArray(o.cl) && o.cl.length === 4 && o.cl.every(num) ? [o.cl[0] * W, o.cl[1] * H, o.cl[2] * W, o.cl[3] * H] : null;
+  let swap = null; if (st.mode === 'draw' && Number.isInteger(o.ly) && o.ly >= 0 && o.ly < MAXL) { while (LY.length <= o.ly) { LY.push(mkLayer(paint.width, paint.height)); placeLayers(); renderLayers(); } if (o.ly !== LA) { swap = [paint, pc]; paint = LY[o.ly].c; pc = LY[o.ly].x; } }
   remote = true;
   try {
     if (o.t === 's' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, BRUSHES)) primSeg(P(o.a), P(o.b), Math.min(o.w, .2) * W, o.c, o.k, !!o.e, {});
@@ -1576,7 +1577,7 @@ function applyOp(o) {
     else if (o.t === 'sh' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, SHAPES)) primShape(P(o.a), P(o.b), o.k, o.c, Math.min(o.w, .2) * W, !!o.f, xf);
     else if (o.t === 'tx' && pt2(o.p) && num(o.z) && colOk(o.c) && typeof o.s === 'string') primText(P(o.p), o.s.slice(0, 60), Math.min(o.z, .3) * W, o.c);
     else if (o.t === 'f' && pt2(o.p) && colOk(o.c) && /^#[0-9a-f]{6}$/i.test(o.c)) { const q = P(o.p); if (q[0] >= 0 && q[1] >= 0 && q[0] < W && q[1] < H) flood(q[0] | 0, q[1] | 0, o.c); }
-  } finally { remote = false; REMOTE_CL = null; }
+  } finally { remote = false; REMOTE_CL = null; if (swap) { [paint, pc] = swap; } }
 }
 setInterval(() => {
   if (!LIVE.on || !OUT.length || !LIVE.room) { OUT.length = LIVE.on ? OUT.length : 0; return; }
