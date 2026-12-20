@@ -1067,7 +1067,7 @@ function primSeg(a, b, w, col, kind, er, S) {
   pc.globalCompositeOperation = 'source-over';
 }
 function primStamp(p, r, k, col, xf, a = 0) { if (!remote) rec({ t: 'st', p: NP(p), r: N(r, paint.width), k, c: col, x: xf, a }); pc.save(); applyXf(pc, xf); pc.fillStyle = col; pc.translate(p[0], p[1]); pc.rotate(a); stampPath(pc, k, 0, 0, r); pc.restore(); }
-function primShape(a, b, k, col, w, fill, xf, norec) { if (!remote && !norec) rec({ t: 'sh', a: NP(a), b: NP(b), k, c: col, w: N(w, paint.width), f: fill ? 1 : 0, x: xf }); pc.save(); applyXf(pc, xf); pc.strokeStyle = pc.fillStyle = col; pc.lineWidth = w; pc.lineCap = pc.lineJoin = 'round'; shapePath(pc, k, a, b); if (fill && !OPEN.has(k)) { pc.fill(); pc.lineWidth = Math.min(w, 4); } pc.stroke(); pc.restore(); }
+function primShape(a, b, k, col, w, fill, xf, norec, ro = 0) { if (!remote && !norec) rec({ t: 'sh', a: NP(a), b: NP(b), k, c: col, w: N(w, paint.width), f: fill ? 1 : 0, x: xf, ro }); pc.save(); applyXf(pc, xf); if (ro) { const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; pc.translate(cx, cy); pc.rotate(ro); pc.translate(-cx, -cy); } pc.strokeStyle = pc.fillStyle = col; pc.lineWidth = w; pc.lineCap = pc.lineJoin = 'round'; shapePath(pc, k, a, b); if (fill && !OPEN.has(k)) { pc.fill(); pc.lineWidth = Math.min(w, 4); } pc.stroke(); pc.restore(); }
 function primText(p, t, fs, col) { if (!remote) rec({ t: 'tx', p: NP(p), s: t, z: N(fs, paint.width), c: col }); pc.save(); pc.fillStyle = col; pc.font = `600 ${fs}px Fredoka, sans-serif`; pc.textAlign = 'center'; pc.textBaseline = 'middle'; pc.fillText(t, p[0], p[1]); pc.restore(); }
 const clipWrap = f => function (...a) { const cl = curClip(); if (!cl) return f.apply(this, a); pc.save(); pc.beginPath(); pc.rect(cl[0], cl[1], cl[2] - cl[0], cl[3] - cl[1]); pc.clip(); try { return f.apply(this, a); } finally { pc.restore(); } };
 primSeg = clipWrap(primSeg); primStamp = clipWrap(primStamp); primShape = clipWrap(primShape); primText = clipWrap(primText);
@@ -1101,7 +1101,7 @@ stage.addEventListener('pointerdown', e => {
     down = false; shp = null; GDRAG = null; block = true; startPinch(); return;
   }
   if (ptrs.size > 2 || block === true || A.timer) return;
-  const p = pt(e);
+  let p = pt(e);
   if (splitOn()) { const ci = cellAt(p); if (ci < 0) return; if (SPLIT.me !== ci) { const who = takenBy(ci); if (who) return toast('Essa parte é de outra pessoa.'); if (SPLIT.me >= 0) return toast('Desenhe na sua parte. Para trocar, toque em Dividir.'); SPLIT.me = ci; SPLIT.mts = Date.now(); sendCtl(); drawSplit(); sfx('pop'); return toast('Essa parte é sua! Pode desenhar.'); } }
   if (st.mode === 'draw' && LY[LA] && !LY[LA].vis) return toast('Esta camada está escondida.');
   if (st.tool === 'picker') { if (!inPaper(p)) return; const c = composite(paint.width, paint.height).getContext('2d').getImageData(p[0] | 0, p[1] | 0, 1, 1).data;
@@ -1115,10 +1115,12 @@ stage.addEventListener('pointerdown', e => {
     sfx('pop'); autosave(); return;
   }
   if (st.tool === 'shape' && EDIT) {
-    const k = paint.width / paint.getBoundingClientRect().width * V.s, hr = 30 * k / V.s, bx = selRect();
+    const k = paint.width / paint.getBoundingClientRect().width * V.s, hr = 30 * k / V.s, bx = selRect(), ro = EDIT.ro || 0, ecx = (EDIT.a[0] + EDIT.b[0]) / 2, ecy = (EDIT.a[1] + EDIT.b[1]) / 2;
+    const p0 = p; p = [ecx + (p0[0] - ecx) * Math.cos(-ro) - (p0[1] - ecy) * Math.sin(-ro), ecy + (p0[0] - ecx) * Math.sin(-ro) + (p0[1] - ecy) * Math.cos(-ro)];
+    if (Math.hypot(p[0] - (bx[0] + bx[2]) / 2, p[1] - (bx[1] - hr)) < hr) { EDIT.drag = 'rot'; down = true; return; }
     if (Math.hypot(p[0] - EDIT.b[0], p[1] - EDIT.b[1]) < hr) { EDIT.drag = 'b'; EDIT.p0 = p; down = true; return; }
     if (Math.hypot(p[0] - EDIT.dp[0], p[1] - EDIT.dp[1]) < hr) { EDIT.c.putImageData(EDIT.snap, 0, 0); EDIT = null; showSel(); autosave(); return; }
-    if (p[0] > bx[0] - hr / 2 && p[0] < bx[2] + hr / 2 && p[1] > bx[1] - hr / 2 && p[1] < bx[3] + hr / 2) { EDIT.drag = 'm'; EDIT.p0 = p; EDIT.a0 = EDIT.a.slice(); EDIT.b0 = EDIT.b.slice(); down = true; return; }
+    if (p[0] > bx[0] - hr / 2 && p[0] < bx[2] + hr / 2 && p[1] > bx[1] - hr / 2 && p[1] < bx[3] + hr / 2) { EDIT.drag = 'm'; EDIT.p0 = p0; EDIT.a0 = EDIT.a.slice(); EDIT.b0 = EDIT.b.slice(); down = true; return; }
     commitEdit();
   } else if (EDIT) commitEdit();
   pushUndo();
@@ -1130,22 +1132,22 @@ stage.addEventListener('pointermove', e => {
   if (pinch && ptrs.size >= 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     zoomAt((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2, pinch.s, pinch.x, pinch.y, pinch.mx, pinch.my, pinch.s * d / pinch.d); return; }
   if (GDRAG && ptrs.size === 1) { gifMove(pt(e)); return; }
-  if (down && EDIT && EDIT.drag) { const p = pt(e); if (EDIT.drag === 'b') EDIT.b = p; else { const dx = p[0] - EDIT.p0[0], dy = p[1] - EDIT.p0[1]; EDIT.a = [EDIT.a0[0] + dx, EDIT.a0[1] + dy]; EDIT.b = [EDIT.b0[0] + dx, EDIT.b0[1] + dy]; } drawEdit(); return; }
+  if (down && EDIT && EDIT.drag) { const p = pt(e), ecx = (EDIT.a[0] + EDIT.b[0]) / 2, ecy = (EDIT.a[1] + EDIT.b[1]) / 2, ro = EDIT.ro || 0; if (EDIT.drag === 'rot') { let a = Math.atan2(p[1] - ecy, p[0] - ecx) + Math.PI / 2; const q = Math.round(a / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(a - q) < .08) a = q; EDIT.ro = a; } else if (EDIT.drag === 'b') EDIT.b = [ecx + (p[0] - ecx) * Math.cos(-ro) - (p[1] - ecy) * Math.sin(-ro), ecy + (p[0] - ecx) * Math.sin(-ro) + (p[1] - ecy) * Math.cos(-ro)]; else { const dx = p[0] - EDIT.p0[0], dy = p[1] - EDIT.p0[1]; EDIT.a = [EDIT.a0[0] + dx, EDIT.a0[1] + dy]; EDIT.b = [EDIT.b0[0] + dx, EDIT.b0[1] + dy]; } drawEdit(); return; }
   if (down && shp) { drawShape(pt(e)); return; }
   if (!down) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; for (const ev of evs.length ? evs : [e]) { const p = pt(ev); seg(last, p); last = p; }
 });
-const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) block = false; if (GDRAG) { GDRAG = null; saveGifs(); gUp(GSEL); return; } if (down) { down = false; if (EDIT && EDIT.drag) { EDIT.drag = null; autosave(); return; } if (shp) { if (Math.hypot(shp.b[0] - shp.a[0], shp.b[1] - shp.a[1]) < 4) { pc.putImageData(shp.snap, 0, 0); shp = null; undo.pop(); return; } EDIT = { a: shp.a, b: shp.b, snap: shp.snap, c: pc }; shp = null; drawEdit(); sfx('pop'); if (editHint++ < 2) toast('Arraste a forma para mover. A bolinha muda o tamanho. O × apaga.'); } autosave(); } };
+const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) block = false; if (GDRAG) { GDRAG = null; saveGifs(); gUp(GSEL); return; } if (down) { down = false; if (EDIT && EDIT.drag) { EDIT.drag = null; autosave(); return; } if (shp) { if (Math.hypot(shp.b[0] - shp.a[0], shp.b[1] - shp.a[1]) < 4) { pc.putImageData(shp.snap, 0, 0); shp = null; undo.pop(); return; } EDIT = { a: shp.a, b: shp.b, snap: shp.snap, c: pc }; shp = null; drawEdit(); sfx('pop'); if (editHint++ < 2) toast('Arraste a forma para mover. Bolinha rosa: tamanho. Verde: girar. O × apaga.'); } autosave(); } };
 var EDIT = null, editHint = 0;
 function selRect() { const pad = lw() / 2 + 6; return [Math.min(EDIT.a[0], EDIT.b[0]) - pad, Math.min(EDIT.a[1], EDIT.b[1]) - pad, Math.max(EDIT.a[0], EDIT.b[0]) + pad, Math.max(EDIT.a[1], EDIT.b[1]) + pad]; }
 function drawEdit(final) {
   if (!EDIT) return; if (EDIT.c !== pc) { EDIT = null; return showSel(); }
-  pc.putImageData(EDIT.snap, 0, 0); XFS().forEach(xf => primShape(EDIT.a, EDIT.b, st.shape, st.color, lw(), st.shapeFill, xf, !final)); if (final) { EDIT = null; } showSel();
+  pc.putImageData(EDIT.snap, 0, 0); XFS().forEach(xf => primShape(EDIT.a, EDIT.b, st.shape, st.color, lw(), st.shapeFill, xf, !final, EDIT.ro || 0)); if (final) { EDIT = null; } showSel();
 }
 function commitEdit() { if (EDIT) { drawEdit(true); autosave(); } }
 function showSel() {
   const el = $('selbox'); if (!EDIT) { el.style.display = 'none'; return; }
   const [l, t, r, b] = selRect(), W = paint.width, H = paint.height, pc_ = v => v + '%';
-  el.style.transform = ''; el.querySelector('.r').style.display = 'none';
+  el.style.transform = `rotate(${EDIT.ro || 0}rad)`; el.querySelector('.r').style.display = 'block';
   Object.assign(el.style, { display: 'block', left: pc_(l / W * 100), top: pc_(t / H * 100), width: pc_((r - l) / W * 100), height: pc_((b - t) / H * 100) });
   const ax = EDIT.b[0] > EDIT.a[0] ? r : l, ay = EDIT.b[1] > EDIT.a[1] ? b : t; EDIT.dp = [EDIT.b[0] > EDIT.a[0] ? l : r, ay];
   const h = el.querySelector('.h'), d = el.querySelector('.d'); Object.assign(h.style, { left: (EDIT.b[0] - l) / (r - l) * 100 + '%', top: (EDIT.b[1] - t) / (b - t) * 100 + '%' });
@@ -1609,14 +1611,16 @@ function applyOp(o) {
   if (REPLAY) { const a = REPLAY.cl, b = REMOTE_CL || [0, 0, W, H]; REMOTE_CL = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]; if (REMOTE_CL[2] <= REMOTE_CL[0] || REMOTE_CL[3] <= REMOTE_CL[1]) { REMOTE_CL = null; return; } }
   let swap = null; if (st.mode === 'draw' && Number.isInteger(o.ly) && o.ly >= 0 && o.ly < MAXL) { while (LY.length <= o.ly) { LY.push(mkLayer(paint.width, paint.height)); placeLayers(); renderLayers(); } if (o.ly !== LA) { swap = [paint, pc]; paint = LY[o.ly].c; pc = LY[o.ly].x; } }
   if (REPLAY && pc !== REPLAY.x) { REMOTE_CL = null; if (swap) [paint, pc] = swap; return; }
+  const ed = !REPLAY && EDIT && EDIT.c === pc ? EDIT : null, sh = !REPLAY && !swap && !ed && shp ? shp : null;
+  if (ed) pc.putImageData(ed.snap, 0, 0); else if (sh) pc.putImageData(sh.snap, 0, 0);
   remote = true;
   try {
     if (o.t === 's' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, BRUSHES)) primSeg(P(o.a), P(o.b), Math.min(o.w, .2) * W, o.c, o.k, !!o.e, {});
     else if (o.t === 'st' && pt2(o.p) && num(o.r) && colOk(o.c) && okK(o.k, STAMPS)) primStamp(P(o.p), Math.min(o.r, .5) * W, o.k, o.c, xf, num(o.a) ? o.a : 0);
-    else if (o.t === 'sh' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, SHAPES)) primShape(P(o.a), P(o.b), o.k, o.c, Math.min(o.w, .2) * W, !!o.f, xf);
+    else if (o.t === 'sh' && pt2(o.a) && pt2(o.b) && num(o.w) && colOk(o.c) && okK(o.k, SHAPES)) primShape(P(o.a), P(o.b), o.k, o.c, Math.min(o.w, .2) * W, !!o.f, xf, false, num(o.ro) ? o.ro : 0);
     else if (o.t === 'tx' && pt2(o.p) && num(o.z) && colOk(o.c) && typeof o.s === 'string') primText(P(o.p), o.s.slice(0, 60), Math.min(o.z, .3) * W, o.c);
     else if (o.t === 'f' && pt2(o.p) && colOk(o.c) && /^#[0-9a-f]{6}$/i.test(o.c)) { const q = P(o.p); if (q[0] >= 0 && q[1] >= 0 && q[0] < W && q[1] < H) flood(q[0] | 0, q[1] | 0, o.c); }
-  } finally { remote = false; REMOTE_CL = null; if (swap) { [paint, pc] = swap; } }
+  } finally { remote = false; REMOTE_CL = null; if (ed) ed.snap = pc.getImageData(0, 0, pc.canvas.width, pc.canvas.height); if (sh) sh.snap = pc.getImageData(0, 0, pc.canvas.width, pc.canvas.height); if (swap) { [paint, pc] = swap; } if (ed) drawEdit(); if (sh) drawShape(sh.b); }
 }
 setInterval(() => {
   if (!LIVE.on || !OUT.length || !LIVE.room) { OUT.length = LIVE.on ? OUT.length : 0; return; }
@@ -1625,6 +1629,7 @@ setInterval(() => {
 }, 90);
 function showBadge() { $('liveBadge').hidden = !LIVE.on; $('liveBadge').textContent = 'Ao vivo' + (LIVE.room && LIVE.room.code ? ' ' + LIVE.room.code : '') + ' · ' + Math.max(1, LIVE.n) + (LIVE.n > 1 ? ' pessoas' : ' pessoa'); }
 function clearAll(fromRemote) {
+  if (shp) { shp = null; down = false; } if (EDIT) { EDIT = null; showSel(); }
   if (!fromRemote && LIVE.on && st.mode !== 'anim') OUT.push({ t: 'clr', m: st.mode, k: key() });
   if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); }
   if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); }
@@ -1632,7 +1637,10 @@ function clearAll(fromRemote) {
 /* ---------- apagar no ao vivo ---------- */
 function clearRect(r) { // r normalizado
   const tg = st.mode === 'draw' ? LY.map(l => l.x) : [pc];
-  tg.forEach(x => { const W = x.canvas.width, H = x.canvas.height; x.save(); x.globalCompositeOperation = 'source-over'; if (st.mode === 'draw') x.clearRect(r[0] * W, r[1] * H, r[2] * W, r[3] * H); else { x.fillStyle = '#fff'; x.fillRect(r[0] * W, r[1] * H, r[2] * W, r[3] * H); } x.restore(); });
+  const ed = EDIT && tg.includes(EDIT.c) ? EDIT : null, sh = !ed && shp ? shp : null; if (ed) ed.c.putImageData(ed.snap, 0, 0); else if (sh) pc.putImageData(sh.snap, 0, 0);
+  tg.forEach(x => { const W = x.canvas.width, H = x.canvas.height, x0 = Math.floor(r[0] * W) - 1, y0 = Math.floor(r[1] * H) - 1, x1 = Math.ceil((r[0] + r[2]) * W) + 1, y1 = Math.ceil((r[1] + r[3]) * H) + 1; x.save(); x.globalCompositeOperation = 'source-over'; if (st.mode === 'draw') x.clearRect(x0, y0, x1 - x0, y1 - y0); else { x.fillStyle = '#fff'; x.fillRect(x0, y0, x1 - x0, y1 - y0); } x.restore(); });
+  if (st.mode !== 'anim') { const L = gifList(); for (let i = L.length - 1; i >= 0; i--) { const g = L[i]; if (g.u >= r[0] && g.u <= r[0] + r[2] && g.v >= r[1] && g.v <= r[1] + r[3]) { if (g === GSEL) { GSEL = null; GDRAG = null; showGSel(); } L.splice(i, 1); } } store.set('gifs.' + key(), L); }
+  if (ed) { ed.snap = ed.c.getImageData(0, 0, ed.c.canvas.width, ed.c.canvas.height); drawEdit(); } if (sh) { sh.snap = pc.getImageData(0, 0, pc.canvas.width, pc.canvas.height); drawShape(sh.b); }
   undo = []; redo = []; autosave();
 }
 $('clrMine').addEventListener('click', e => { e.stopPropagation(); $('ask').close(); if (!(splitOn() && SPLIT.me >= 0)) return; const c = cellRect(SPLIT.me), W = paint.width, H = paint.height, r = [c[0] / W, c[1] / H, (c[2] - c[0]) / W, (c[3] - c[1]) / H]; clearRect(r); OUT.push({ t: 'clrc', r, m: st.mode, k: key() }); toast('Sua parte foi apagada.'); });
@@ -1672,7 +1680,7 @@ function gotRegion(o) {
   const im = new Image(); im.onload = () => {
     let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || !LY[o.ly]) return; ctx = LY[o.ly].x; }
     const W = ctx.canvas.width, H = ctx.canvas.height, [x, y, w, h] = [o.r[0] * W, o.r[1] * H, o.r[2] * W, o.r[3] * H];
-    ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
+    const ed = EDIT && EDIT.c === ctx ? EDIT : null; if (ed) ctx.putImageData(ed.snap, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); if (ed) { ed.snap = ctx.getImageData(0, 0, W, H); drawEdit(); } logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
   }; im.src = url;
 }
 /* ---------- dividir a folha no ao vivo ---------- */
