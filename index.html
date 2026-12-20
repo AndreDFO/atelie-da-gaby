@@ -51,10 +51,10 @@ h1{font:600 clamp(17px,4.5vw,24px)/1.05 Fredoka,sans-serif;margin:0;flex:1 1 aut
 #splitBtn{position:absolute;z-index:5;left:10px;top:44px;font:600 13px Fredoka,sans-serif;border:0;border-radius:999px;background:#fff;color:var(--pink);padding:6px 12px;box-shadow:0 2px 8px #0003;cursor:pointer;min-height:32px}
 #splitov{position:absolute;inset:0;display:none;pointer-events:none;z-index:3}
 #splitov.on{display:grid}
-#splitov div{border:2px dashed #e8489caa;display:grid;place-items:center;font:600 13px Fredoka,sans-serif;color:#e8489c99}
+#splitov div{border:2px dashed #e8489caa;display:grid;place-items:start end;font:600 10px Fredoka,sans-serif;color:#e8489c99}
 #splitov div.mine{border:3px solid #12bdb6;box-shadow:inset 0 0 0 9999px #12bdb60c;color:#12bdb6}
 #splitov div.taken{background:#2a183010;color:#2a183070}
-#splitov span{background:#fffc;border-radius:999px;padding:2px 10px}
+#splitov span{background:#fff9;border-radius:999px;padding:1px 6px;margin:4px;opacity:.85}
 #aiText{white-space:pre-wrap;min-height:3em;font-size:17px;line-height:1.45}
 .small{font-size:13px;opacity:.7;margin:4px 0 0}
 @media (orientation:landscape){#layers{left:calc(var(--barw,200px) + 12px);bottom:12px;transform:none}}
@@ -1597,7 +1597,7 @@ $('dlgAI').addEventListener('close', () => { aiCtl?.abort(); try { TTS?.stop(); 
 
 /* ---------- juntos ao vivo ---------- */
 const LIVE = { on: false, room: null, n: 0, off: null }, OUT = [];
-function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 600) OUT.splice(0, OUT.length - 600); MYLOG.push({ o, t: Date.now() }); while (MYLOG.length && Date.now() - MYLOG[0].t > 6000) MYLOG.shift(); } }
+function rec(o) { if (LIVE.on) { if (st.mode === 'draw') o.ly = LA; const cl = curClip(); if (cl) o.cl = [cl[0] / paint.width, cl[1] / paint.height, cl[2] / paint.width, cl[3] / paint.height]; OUT.push(o); if (OUT.length > 6000) OUT.splice(0, OUT.length - 6000); MYLOG.push({ o, t: Date.now() }); while (MYLOG.length && Date.now() - MYLOG[0].t > 6000) MYLOG.shift(); } }
 const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'number' && isFinite(v), pt2 = q => Array.isArray(q) && num(q[0]) && num(q[1]), colOk = c => typeof c === 'string' && c.length < 40;
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
@@ -1624,9 +1624,9 @@ function applyOp(o) {
 }
 setInterval(() => {
   if (!LIVE.on || !OUT.length || !LIVE.room) { OUT.length = LIVE.on ? OUT.length : 0; return; }
-  if (!LIVE.room.connected()) { OUT.length = 0; return; }
-  while (OUT.length) { const chunk = []; let size = 20; while (OUT.length && size < 3300) { const s1 = JSON.stringify(OUT[0]).length; if (s1 > 3300) { OUT.shift(); continue; } size += s1 + 1; chunk.push(OUT.shift()); } if (chunk.length) LIVE.room.emit('op', { o: chunk }).catch(() => { }); }
-}, 90);
+  if (!LIVE.room.connected()) return;
+  let sent = 0; while (OUT.length && sent++ < 6) { const chunk = []; let size = 20; while (OUT.length && size < 7000) { const s1 = JSON.stringify(OUT[0]).length; if (s1 > 7000) { OUT.shift(); continue; } size += s1 + 1; chunk.push(OUT.shift()); } if (chunk.length) LIVE.room.emit('op', { o: chunk }).catch(() => { }); }
+}, 110);
 function showBadge() { $('liveBadge').hidden = !LIVE.on; $('liveBadge').textContent = 'Ao vivo' + (LIVE.room && LIVE.room.code ? ' ' + LIVE.room.code : '') + ' · ' + Math.max(1, LIVE.n) + (LIVE.n > 1 ? ' pessoas' : ' pessoa'); }
 function clearAll(fromRemote) {
   if (shp) { shp = null; down = false; } if (EDIT) { EDIT = null; showSel(); }
@@ -1662,14 +1662,18 @@ function liveClearOp(o) {
 }
 /* ---------- desfazer no ao vivo: manda o pedaço que mudou ---------- */
 const PXBUF = {};
-function sendRegion(x, ox, oy, w, h) {
+function sendRegion(x, ox, oy, w, h, full) {
   if (!LIVE.on || st.mode === 'anim' || w < 2 || h < 2) return;
-  if (splitOn()) { if (SPLIT.me < 0) return; const c = cellRect(SPLIT.me), x0 = Math.max(ox, c[0]), y0 = Math.max(oy, c[1]), x1 = Math.min(ox + w, c[2]), y1 = Math.min(oy + h, c[3]); if (x1 - x0 < 1 || y1 - y0 < 1) return; ox = Math.floor(x0); oy = Math.floor(y0); w = Math.ceil(x1) - ox; h = Math.ceil(y1) - oy; }
+  if (splitOn() && !full) { if (SPLIT.me < 0) return; const c = cellRect(SPLIT.me), x0 = Math.max(ox, c[0]), y0 = Math.max(oy, c[1]), x1 = Math.min(ox + w, c[2]), y1 = Math.min(oy + h, c[3]); if (x1 - x0 < 1 || y1 - y0 < 1) return; ox = Math.floor(x0); oy = Math.floor(y0); w = Math.ceil(x1) - ox; h = Math.ceil(y1) - oy; }
   const ly = st.mode === 'draw' ? LY.findIndex(l => l.x === x) : -1; if (st.mode === 'draw' && ly < 0) return;
-  const W = x.canvas.width, H = x.canvas.height, k = Math.min(1, 700 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const W = x.canvas.width, H = x.canvas.height, k = Math.min(1, (full ? 1300 : 700) / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   c.getContext('2d').drawImage(x.canvas, ox, oy, w, h, 0, 0, c.width, c.height);
   const d = c.toDataURL('image/webp', .85), id = ME + Date.now().toString(36), n = Math.ceil(d.length / 2800);
   for (let i = 0; i < n; i++) OUT.push({ t: 'px', id, i, n, d: d.slice(i * 2800, (i + 1) * 2800), ly, r: [ox / W, oy / H, w / W, h / H], m: st.mode, k: key() });
+}
+function sendFull() { // quem já estava na sala manda a folha inteira para quem chegou
+  if (!LIVE.on || st.mode === 'anim') return; const L = st.mode === 'draw' ? LY.map(l => l.x) : [pc];
+  L.forEach(x => sendRegion(x, 0, 0, x.canvas.width, x.canvas.height, true));
 }
 function gotRegion(o) {
   if (typeof o.id !== 'string' || !Number.isInteger(o.i) || !Number.isInteger(o.n) || o.n < 1 || o.n > 2000 || typeof o.d !== 'string' || !Array.isArray(o.r) || o.r.length !== 4 || !o.r.every(num)) return;
@@ -1678,7 +1682,7 @@ function gotRegion(o) {
   if (b.got < o.n) return; delete PXBUF[o.id]; const url = b.parts.join(''); if (!url.startsWith('data:image/webp;base64,') && !url.startsWith('data:image/png;base64,')) return;
   if (o.m !== st.mode || o.k !== key()) return;
   const im = new Image(); im.onload = () => {
-    let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || !LY[o.ly]) return; ctx = LY[o.ly].x; }
+    let ctx = pc; if (st.mode === 'draw') { if (!Number.isInteger(o.ly) || o.ly < 0 || o.ly >= MAXL) return; while (LY.length <= o.ly) { LY.push(mkLayer(paint.width, paint.height)); placeLayers(); renderLayers(); } ctx = LY[o.ly].x; }
     const W = ctx.canvas.width, H = ctx.canvas.height, [x, y, w, h] = [o.r[0] * W, o.r[1] * H, o.r[2] * W, o.r[3] * H];
     const ed = EDIT && EDIT.c === ctx ? EDIT : null; if (ed) ctx.putImageData(ed.snap, 0, 0); ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(x, y, w, h); ctx.drawImage(im, x, y, w, h); ctx.restore(); if (ed) { ed.snap = ctx.getImageData(0, 0, W, H); drawEdit(); } logRemote({ im, ly: o.ly, r: o.r }); for (const e of MYLOG) if (Date.now() - e.t < 4000) { REPLAY = { x: ctx, cl: [x, y, x + w, y + h] }; try { applyOp(e.o); } catch { } finally { REPLAY = null; } } autosave();
   }; im.src = url;
@@ -1711,20 +1715,20 @@ $('splitBtn').addEventListener('click', e => { e.stopPropagation(); openPop('spl
 let mqttLib = null;
 function loadMqtt() { return mqttLib || (mqttLib = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = window.ATELIE_MQTT_LIB || 'mqtt.min.js'; sc.onload = () => ok(window.mqtt); sc.onerror = () => { const s2 = document.createElement('script'); s2.src = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js'; s2.onload = () => ok(window.mqtt); s2.onerror = no; document.head.appendChild(s2); }; document.head.appendChild(sc); })); }
 async function mqttRoom(code) {
-  const mq = await loadMqtt(), me = Math.random().toString(36).slice(2, 10), topic = 'ateliegaby/v1/' + code, seen = {}, subs = { op: [], peers: [] };
+  const mq = await loadMqtt(), me = Math.random().toString(36).slice(2, 10), topic = 'ateliegaby/v1/' + code, seen = {}, subs = { op: [], peers: [] }, got = new Set(); let seq = 0;
   const cl = mq.connect(window.ATELIE_MQTT || 'wss://broker.hivemq.com:8884/mqtt', { clientId: 'atelie_' + me, clean: true, keepalive: 30, reconnectPeriod: 2000 });
   const peers = () => { const t = Date.now(); for (const k in seen) if (t - seen[k] > 9000) delete seen[k]; const n = Object.keys(seen).length + 1; subs.peers.forEach(f => f({ peers: Array(n) })); };
-  cl.on('connect', () => { cl.subscribe(topic); cl.publish(topic, JSON.stringify({ h: me })); peers(); });
-  cl.on('message', (_, buf) => { let m; try { m = JSON.parse(buf.toString()); } catch { return; } if (!m || m.f === me || m.h === me) return; if (m.h) { const nw = !seen[m.h]; seen[m.h] = Date.now(); if (nw) { peers(); cl.publish(topic, JSON.stringify({ h: me })); } return; } if (m.f) { seen[m.f] = Date.now(); subs.op.forEach(f => f({ data: m })); } });
+  cl.on('connect', () => { cl.subscribe(topic, { qos: 1 }); cl.publish(topic, JSON.stringify({ h: me })); peers(); });
+  cl.on('message', (_, buf) => { let m; try { m = JSON.parse(buf.toString()); } catch { return; } if (!m || m.f === me || m.h === me) return; if (m.h) { const nw = !seen[m.h]; seen[m.h] = Date.now(); if (nw) { peers(); cl.publish(topic, JSON.stringify({ h: me })); } return; } if (m.f) { seen[m.f] = Date.now(); if (m.n != null) { const id = m.f + ':' + m.n; if (got.has(id)) return; got.add(id); if (got.size > 4000) got.delete(got.values().next().value); } subs.op.forEach(f => f({ data: m })); } });
   const hb = setInterval(() => { if (cl.connected) cl.publish(topic, JSON.stringify({ h: me })); peers(); }, 3000);
-  return { code, connected: () => cl.connected, emit: (t, d) => new Promise(r => { cl.publish(topic, JSON.stringify({ f: me, o: d.o })); r(); }),
+  return { code, connected: () => cl.connected, emit: (t, d) => new Promise(r => { cl.publish(topic, JSON.stringify({ f: me, n: seq++, o: d.o }), { qos: 1 }); r(); }),
     on: (t, f) => { subs.op.push(f); return () => { subs.op = subs.op.filter(x => x !== f); }; }, onPeers: f => { subs.peers.push(f); return () => { subs.peers = subs.peers.filter(x => x !== f); }; },
     close: () => { clearInterval(hb); try { cl.end(true); } catch { } } };
 }
 function startLive(r, msg) {
-  LIVE.room = r; LIVE.on = true;
+  LIVE.room = r; LIVE.on = true; LIVE.t0 = Date.now();
   const u1 = r.on('op', m => { if (m.sameTab || !LIVE.on) return; const o = m.data && m.data.o; if (!Array.isArray(o)) return; o.slice(0, 400).forEach(x => { try { applyOp(x); } catch { } }); autosave(); }, () => { });
-  const u2 = r.onPeers(ch => { const more = ch.peers.length > LIVE.n; LIVE.n = ch.peers.length; showBadge(); if (more) gAll(true); }, () => { });
+  const u2 = r.onPeers(ch => { const more = ch.peers.length > LIVE.n; LIVE.n = ch.peers.length; showBadge(); if (more) { gAll(true); if (Date.now() - LIVE.t0 > 6000) setTimeout(sendFull, 800); } }, () => { });
   LIVE.off = () => { u1(); u2(); r.close && r.close(); }; SPLIT.n = 1; SPLIT.ts = 0; SPLIT.me = -1; SPLIT.peers = {}; showBadge(); sync(); toast(msg); sendCtl(); drawSplit();
 }
 const newCode = () => 'GABY-' + String(1000 + Math.random() * 9000 | 0);
