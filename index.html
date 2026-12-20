@@ -1232,7 +1232,8 @@ document.addEventListener('click', e => {
   else if (b.id === 'a_undo') doUndo(undo, redo);
   else if (b.id === 'a_redo') doUndo(redo, undo);
   else if (b.id === 'a_trash') $('ask').showModal();
-  else if (b.id === 'yesClear') { $('ask').close(); if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); } if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); } }
+  else if (b.id === 'yesClear') { $('ask').close(); clearAll(false); }
+  else if (0) { if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); } if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); } }
   else if (b.id === 'a_save') keep();
   else if (b.id === 'a_gal') showGal();
   else return;
@@ -1566,6 +1567,7 @@ const okK = (k, list) => list.some(x => x[0] === k), num = v => typeof v === 'nu
 function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
   if (o.t === 'ctl') return splitCtl(o);
+  if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
   REMOTE_CL = Array.isArray(o.cl) && o.cl.length === 4 && o.cl.every(num) ? [o.cl[0] * W, o.cl[1] * H, o.cl[2] * W, o.cl[3] * H] : null;
   remote = true;
   try {
@@ -1582,6 +1584,11 @@ setInterval(() => {
   while (OUT.length) { const chunk = []; let size = 20; while (OUT.length && size < 3300) { const s1 = JSON.stringify(OUT[0]).length; if (s1 > 3300) { OUT.shift(); continue; } size += s1 + 1; chunk.push(OUT.shift()); } if (chunk.length) LIVE.room.emit('op', { o: chunk }).catch(() => { }); }
 }, 90);
 function showBadge() { $('liveBadge').hidden = !LIVE.on; $('liveBadge').textContent = 'Ao vivo' + (LIVE.room && LIVE.room.code ? ' ' + LIVE.room.code : '') + ' · ' + Math.max(1, LIVE.n) + (LIVE.n > 1 ? ' pessoas' : ' pessoa'); }
+function clearAll(fromRemote) {
+  if (!fromRemote && LIVE.on && st.mode !== 'anim') OUT.push({ t: 'clr', m: st.mode, k: key() });
+  if (st.mode !== 'anim') { GC['gifs.' + key()] = []; store.set('gifs.' + key(), []); GSEL = null; showGSel(); }
+  if (st.mode === 'anim') { pushUndo(); blank(); commitFrame(); } else if (st.mode === 'draw') { store.set('layers', null); store.set('sheet.livre', null); loadLayers(); } else { store.set('sheet.' + key(), null); paint.width = 0; loadSheet(); }
+}
 /* ---------- dividir a folha no ao vivo ---------- */
 const ME = Math.random().toString(36).slice(2, 10), SPLIT = { n: 1, ts: 0, me: -1, mts: 0, peers: {} }; var REMOTE_CL = null;
 const splitOn = () => LIVE.on && SPLIT.n > 1 && st.mode !== 'anim';
