@@ -747,7 +747,7 @@ function shrinkUndo(u) {
   u.d = d; u.ox = x0; u.oy = y0;
 }
 function pushUndo() { redo = []; shrinkUndo(undo[undo.length - 1]); undo.push({ x: pc, d: pc.getImageData(0, 0, paint.width, paint.height) }); if (undo.length > UNDO_MAX) undo.shift(); }
-function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); GC[u.key] = u.gifs; GSEL = null; showGSel(); store.set(u.key, u.gifs); return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy }); u.x.putImageData(u.d, ox, oy); autosave(); sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
+function doUndo(from, to) { if (EDIT) { EDIT = null; showSel(); } const u = from.pop(); if (!u) return; if (u.gifs) { to.push({ gifs: JSON.parse(JSON.stringify(GC[u.key] || [])), key: u.key }); const cur = GC[u.key] || [], N = u.gifs.concat(cur.filter(g => G_REM.has(g.id) && !u.gifs.some(y => y.id === g.id))); GC[u.key] = N; GSEL = null; showGSel(); store.set(u.key, N); if (u.key === 'gifs.' + key()) { cur.forEach(g => { if (!N.some(y => y.id === g.id)) gDel(g.id); }); u.gifs.forEach(gUp); } return; } if (from === undo) shrinkUndo(u); const ox = u.ox || 0, oy = u.oy || 0; to.push({ x: u.x, d: u.x.getImageData(ox, oy, u.d.width, u.d.height), ox, oy }); u.x.putImageData(u.d, ox, oy); autosave(); sendRegion(u.x, ox, oy, u.d.width, u.d.height); }
 
 /* ---------- camadas (Desenhar) ---------- */
 let LY = [], LA = 0;
@@ -1124,7 +1124,7 @@ stage.addEventListener('pointermove', e => {
   if (down && shp) { drawShape(pt(e)); return; }
   if (!down) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; for (const ev of evs.length ? evs : [e]) { const p = pt(ev); seg(last, p); last = p; }
 });
-const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) block = false; if (GDRAG) { GDRAG = null; saveGifs(); return; } if (down) { down = false; if (EDIT && EDIT.drag) { EDIT.drag = null; autosave(); return; } if (shp) { if (Math.hypot(shp.b[0] - shp.a[0], shp.b[1] - shp.a[1]) < 4) { pc.putImageData(shp.snap, 0, 0); shp = null; undo.pop(); return; } EDIT = { a: shp.a, b: shp.b, snap: shp.snap, c: pc }; shp = null; drawEdit(); sfx('pop'); if (editHint++ < 2) toast('Arraste a forma para mover. A bolinha muda o tamanho. O × apaga.'); } autosave(); } };
+const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) block = false; if (GDRAG) { GDRAG = null; saveGifs(); gUp(GSEL); return; } if (down) { down = false; if (EDIT && EDIT.drag) { EDIT.drag = null; autosave(); return; } if (shp) { if (Math.hypot(shp.b[0] - shp.a[0], shp.b[1] - shp.a[1]) < 4) { pc.putImageData(shp.snap, 0, 0); shp = null; undo.pop(); return; } EDIT = { a: shp.a, b: shp.b, snap: shp.snap, c: pc }; shp = null; drawEdit(); sfx('pop'); if (editHint++ < 2) toast('Arraste a forma para mover. A bolinha muda o tamanho. O × apaga.'); } autosave(); } };
 var EDIT = null, editHint = 0;
 function selRect() { const pad = lw() / 2 + 6; return [Math.min(EDIT.a[0], EDIT.b[0]) - pad, Math.min(EDIT.a[1], EDIT.b[1]) - pad, Math.max(EDIT.a[0], EDIT.b[0]) + pad, Math.max(EDIT.a[1], EDIT.b[1]) + pad]; }
 function drawEdit(final) {
@@ -1206,7 +1206,7 @@ function sync() {
   document.querySelectorAll('#quick [data-more]').forEach(b => b.setAttribute('aria-pressed', !!qon[b.dataset.more]));
   $('quick').style.display = st.mode === 'anim' ? 'none' : 'flex';
   const kq = $('quick').querySelector('[data-more="kal"] span'); if (kq) kq.textContent = st.kal ? 'Caleid. ' + st.kal : 'Caleidosc.';
-  if (GSEL) { if (st.tool !== (GSEL.st ? 'stamp' : 'gif') || st.mode === 'anim') gifDeselect(); else if (GSEL.c !== st.color) { GSEL.c = st.color; saveGifs(); } }
+  if (GSEL) { if (st.tool !== (GSEL.st ? 'stamp' : 'gif') || st.mode === 'anim') gifDeselect(); else if (GSEL.c !== st.color) { GSEL.c = st.color; saveGifs(); gUp(GSEL); } }
   if (EDIT) { if (st.tool !== 'shape' || st.mode !== 'draw' && st.mode !== 'color') commitEdit(); else drawEdit(); }
   $('kalmark').style.display = st.kal ? 'block' : 'none';
   paper.style.background = bgCol(); paper.style.filter = st.alive ? 'url(#boil)' : '';
@@ -1388,7 +1388,23 @@ for (const [k, [st_, m]] of Object.entries(GMOT)) GANIM[k] = (x, t, r, c) => { m
 GANIM.heartRain = (x, t, r, c) => { for (let i = 0; i < 6; i++) { const ph = (t / GPER + i / 6) % 1; x.save(); x.globalAlpha = Math.sin(ph * Math.PI); x.fillStyle = i % 2 ? c : '#ff9ec7'; stampPath(x, 'heart', Math.sin(i * 2.4) * r * .75, -r + ph * r * 2, r * (.15 + (i % 3) * .05)); x.restore(); } };
 GANIM.shooting = (x, t, r) => { const q = (t / GPER) % 1, X = -r + q * r * 2, Y = -r * .6 + q * r * 1.2; const g = x.createLinearGradient(X - r * .8, Y - r * .5, X, Y); g.addColorStop(0, '#ffd23f00'); g.addColorStop(1, '#ffd23f'); x.strokeStyle = g; x.lineWidth = r * .15; x.lineCap = 'round'; x.beginPath(); x.moveTo(X - r * .8, Y - r * .5); x.lineTo(X, Y); x.stroke(); x.fillStyle = '#ffd23f'; stampPath(x, 'star', X, Y, r * .25); };
 const gifc = $('gifc'), gx = gifc.getContext('2d');
-function gifList() { if (st.mode === 'anim') return []; const k = 'gifs.' + key(); return GC[k] || (GC[k] = store.get(k, [])); }
+function gifList() { if (st.mode === 'anim') return []; const k = 'gifs.' + key(); const L = GC[k] || (GC[k] = store.get(k, [])); for (const g of L) if (!g.id) g.id = Math.random().toString(36).slice(2, 10); return L; }
+const gClean = g => ({ id: g.id, k: g.k, st: g.st, u: g.u, v: g.v, s: g.s, c: g.c, a: g.a || 0 });
+function gUp(g) { if (LIVE.on && g && st.mode !== 'anim') OUT.push({ t: 'g', m: st.mode, k: key(), g: gClean(g) }); }
+function gDel(id) { if (LIVE.on && id && st.mode !== 'anim') OUT.push({ t: 'gd', m: st.mode, k: key(), id }); }
+function gAll(merge) { if (LIVE.on && st.mode !== 'anim') OUT.push({ t: 'gl', m: st.mode, k: key(), L: gifList().map(gClean), mg: merge ? 1 : 0 }); }
+let gLast = 0; const G_REM = new Set();
+function gOk(g) { return g && typeof g === 'object' && typeof g.id === 'string' && g.id.length < 20 && num(g.u) && num(g.v) && num(g.s) && num(g.a) && colOk(g.c) && (g.st ? okK(g.st, STAMPS) : GANIM.hasOwnProperty(g.k)); }
+function gifOp(o) {
+  if (o.t !== 'g' && o.t !== 'gd' && o.t !== 'gl') return false;
+  if (o.m !== st.mode || o.k !== key() || st.mode === 'anim') return true;
+  const L = gifList();
+  if (o.t === 'g') { if (!gOk(o.g)) return true; const g = gClean(o.g); G_REM.add(g.id); g.s = Math.max(.02, Math.min(.6, g.s)); const e = L.find(x => x.id === g.id); if (e) { if (e !== GSEL || !GDRAG) Object.assign(e, g); } else L.push(g); }
+  else if (o.t === 'gd') { const i = L.findIndex(x => x.id === o.id); if (i >= 0) { if (L[i] === GSEL) { GSEL = null; GDRAG = null; showGSel(); } L.splice(i, 1); } }
+  else if (Array.isArray(o.L) && o.mg) { for (const x of o.L.slice(0, 200)) if (gOk(x) && !L.some(y => y.id === x.id)) { G_REM.add(x.id); L.push(gClean(x)); } }
+  else if (Array.isArray(o.L)) { const N = o.L.filter(gOk).slice(0, 200).map(gClean); if (GSEL) { const m = N.findIndex(x => x.id === GSEL.id); if (m >= 0) N[m] = GSEL; else { GSEL = null; GDRAG = null; showGSel(); } } L.length = 0; L.push(...N); }
+  store.set('gifs.' + key(), L); if (GSEL) showGSel(); return true;
+}
 function saveGifs() { if (st.mode !== 'anim') store.set('gifs.' + key(), gifList()); }
 function drawGifs(x, W, H, t) { for (const g of gifList()) { const f = g.st ? (x, t, r, c) => { x.fillStyle = c; stampPath(x, g.st, 0, 0, r); } : GANIM[g.k]; if (!f) continue; x.save(); x.translate(g.u * W, g.v * H); x.rotate(g.a || 0); x.lineCap = x.lineJoin = 'round'; f(x, t, g.s * W, g.c); x.restore(); } }
 function gifLoop(now) {
@@ -1413,13 +1429,13 @@ function gifDown(p) {
     const loc = [(p[0] - cx) * Math.cos(-a) - (p[1] - cy) * Math.sin(-a), (p[0] - cx) * Math.sin(-a) + (p[1] - cy) * Math.cos(-a)];
     if (Math.hypot(loc[0], loc[1] + R + 30 * cpx) < hr) { GDRAG = { m: 'rot' }; return; }
     if (Math.hypot(loc[0] - R, loc[1] - R) < hr) { GDRAG = { m: 'r' }; return; }
-    if (Math.hypot(loc[0] + R, loc[1] + R) < hr) { gifUndo(); const L = gifList(); L.splice(L.indexOf(g), 1); GSEL = null; showGSel(); saveGifs(); return; }
+    if (Math.hypot(loc[0] + R, loc[1] + R) < hr) { gifUndo(); const L = gifList(); L.splice(L.indexOf(g), 1); GSEL = null; showGSel(); saveGifs(); gDel(g.id); return; }
     if (Math.abs(loc[0]) < R + hr / 3 && Math.abs(loc[1]) < R + hr / 3) { GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; return; }
     gifDeselect(); sfx('pop'); return;
   }
   if (!inPaper(p)) return;
   if (st.mode === 'draw' && LY[0] && whiteBase(LY[0].c)) { knockWhite(LY[0].c); saveLayers(); }
-  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .09, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .12, c: st.color, a: 0 }; gifList().push(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
+  gifUndo(); const g = st.tool === 'stamp' ? { st: st.stamp, u: p[0] / W, v: p[1] / H, s: .09, c: st.color, a: 0 } : { k: st.gif, u: p[0] / W, v: p[1] / H, s: .12, c: st.color, a: 0, id: Math.random().toString(36).slice(2, 10) }; gifList().push(g); gUp(g); GSEL = g; GDRAG = { m: 'm', p0: p, u0: g.u, v0: g.v }; saveGifs(); showGSel(); sfx('pop');
   if (gHint++ < 2) toast('Arraste para mover. Bolinha rosa: tamanho. Verde: girar. Toque fora para fixar.');
 }
 function gifMove(p) {
@@ -1427,11 +1443,11 @@ function gifMove(p) {
   if (GDRAG.m === 'rot') { g.a = Math.atan2(p[1] - g.v * H, p[0] - g.u * W) + Math.PI / 2; if (Math.abs(((g.a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2)) < .08) g.a = Math.round(g.a / (Math.PI / 2)) * Math.PI / 2; }
   else if (GDRAG.m === 'r') g.s = Math.max(.03, Math.min(.6, Math.hypot(p[0] - g.u * W, p[1] - g.v * H) / Math.SQRT2 / 1.05 / W)) || g.s; else if (0) g.s = Math.max(.03, Math.min(.6, Math.max(Math.abs(p[0] - g.u * W), Math.abs(p[1] - g.v * H)) / 1.05 / W));
   else { g.u = GDRAG.u0 + (p[0] - GDRAG.p0[0]) / W; g.v = GDRAG.v0 + (p[1] - GDRAG.p0[1]) / H; }
-  showGSel();
+  showGSel(); const n = performance.now(); if (n - gLast > 90) { gLast = n; gUp(g); }
 }
 function gifDeselect() {
   const g = GSEL; GSEL = null; showGSel(); if (!g || !g.st) return;
-  const L = gifList(), i = L.indexOf(g); if (i >= 0) L.splice(i, 1); saveGifs();
+  const L = gifList(), i = L.indexOf(g); if (i >= 0) L.splice(i, 1); saveGifs(); gDel(g.id);
   if (st.mode === 'draw' && LY[LA] && !LY[LA].vis) return;
   const W = paint.width, H = paint.height; pushUndo(); XFS().forEach(xf => primStamp([g.u * W, g.v * H], g.s * W, g.st, g.c, xf, g.a || 0)); autosave();
 }
@@ -1569,6 +1585,7 @@ function applyOp(o) {
   if (!o || typeof o !== 'object') return; const W = paint.width, H = paint.height, P = q => [q[0] * W, q[1] * H], xf = o.x && typeof o.x === 'object' ? (o.x.m ? { m: 1 } : num(o.x.a) ? { a: o.x.a } : null) : null;
   if (o.t === 'ctl') return splitCtl(o);
   if (liveClearOp(o)) return;
+  if (gifOp(o)) return;
   if (o.t === 'px') return gotRegion(o);
   if (o.t === 'clr') { if (o.m === st.mode && o.k === key() && st.mode !== 'anim') { clearAll(true); toast('A folha foi apagada para todos.'); } return; }
   REMOTE_CL = Array.isArray(o.cl) && o.cl.length === 4 && o.cl.every(num) ? [o.cl[0] * W, o.cl[1] * H, o.cl[2] * W, o.cl[3] * H] : null;
@@ -1679,7 +1696,7 @@ async function mqttRoom(code) {
 function startLive(r, msg) {
   LIVE.room = r; LIVE.on = true;
   const u1 = r.on('op', m => { if (m.sameTab || !LIVE.on) return; const o = m.data && m.data.o; if (!Array.isArray(o)) return; o.slice(0, 400).forEach(x => { try { applyOp(x); } catch { } }); autosave(); }, () => { });
-  const u2 = r.onPeers(ch => { LIVE.n = ch.peers.length; showBadge(); }, () => { });
+  const u2 = r.onPeers(ch => { const more = ch.peers.length > LIVE.n; LIVE.n = ch.peers.length; showBadge(); if (more) gAll(true); }, () => { });
   LIVE.off = () => { u1(); u2(); r.close && r.close(); }; SPLIT.n = 1; SPLIT.ts = 0; SPLIT.me = -1; SPLIT.peers = {}; showBadge(); sync(); toast(msg); sendCtl(); drawSplit();
 }
 const newCode = () => 'GABY-' + String(1000 + Math.random() * 9000 | 0);
